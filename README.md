@@ -22,3 +22,21 @@ The assistant is instructed to search using public topic terms only. The harness
 Turn budgets default to six model calls and five tool executions, including retries. Configure `AGENT_MAX_MODEL_CALLS`, `AGENT_MAX_TOOL_CALLS`, `AGENT_MODEL_TIMEOUT`, `AGENT_TOOL_TIMEOUT`, and `AGENT_CONTEXT_BYTES` in the server environment or local `.env`. Timeouts are in seconds. Interrupted turns keep their saved activity and can be retried by sending the message again.
 
 To include the integration tests, set `TEST_DATABASE_URL` to a dedicated test PostgreSQL database before running the same test command.
+
+## Assignment demo
+
+With the app running, send this prompt in a new chat:
+
+> Find my Chicago trip plan, look up adult admission for the museum it names, and calculate the total with lodging.
+
+Open **Agent activity** to inspect the file match, file read, public lookup, calculation, and reply. Reload the same conversation URL to see the saved activity. The included trip file has fictional lodging details. Live search results and admission prices may vary.
+
+The automated demo uses sample admission of $30 per adult and checks a $330 total before taxes and fees, four tool calls, five model calls, a sample source link, and persistence. Run it against a dedicated local PostgreSQL database:
+
+```sh
+POSTGRES_PORT=55437 docker compose -p eag-demo up -d --wait
+TEST_DATABASE_URL=postgresql://agent:agent_local@127.0.0.1:55437/agent \
+  uv run python -m pytest -q
+```
+
+For the live smoke test, add `RUN_LIVE_AGENT_SMOKE=1` to that test command with your existing Gemini key configured. It uses Gemini Flash-Lite and DDGS to find and cite an official NASA link through the app. Stop the demo database afterward with `POSTGRES_PORT=55437 docker compose -p eag-demo stop db`.

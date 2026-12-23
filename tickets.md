@@ -67,11 +67,15 @@ Parent PRD: [LLM Agent Assignment MVP](PRD.md). These are proposed implementatio
 
 ## 06 · Verify the four-tool assignment demo
 
+**Status** — Done.
+
 **Blocked by** — 03 and 05.
 
 **What to build** — Run the Chicago trip demo from the browser and verify the full assignment experience.
 
-- [ ] The fixture run finds the trip file, reads it, searches for public admission information, and calculates $330 before taxes and fees. The outgoing query uses only public terms needed for the lookup.
-- [ ] The answer distinguishes the lodging and admission amounts, links to the sample admissions source, and clearly identifies the fixture figures as sample data.
-- [ ] The saved activity shows four tool calls and five model calls in order, with each result feeding the next request. Refreshing the browser restores the answer and its trace.
-- [ ] A live smoke check verifies Gemini Flash and the configured web search provider. Capture the run steps and observed outcome for submission.
+- [x] The fixture run finds the trip file, reads it, searches for public admission information, and calculates $330 before taxes and fees. The outgoing query uses only public terms needed for the lookup.
+- [x] The answer distinguishes the lodging and admission amounts, links to the sample admissions source, and clearly identifies the fixture figures as sample data.
+- [x] The saved activity shows four tool calls and five model calls in order, with each result feeding the next request. Refreshing the browser restores the answer and its trace.
+- [x] A live smoke check verifies Gemini Flash and the configured web search provider. Capture the run steps and observed outcome for submission.
+
+**Verification** — 39 tests passed with the dedicated Compose database and the opt-in live smoke enabled. The fixture restored the complete four-tool trace in a fresh Streamlit session. Live Gemini Flash-Lite used DDGS and cited a returned official NASA source.
