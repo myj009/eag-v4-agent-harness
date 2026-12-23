@@ -11,7 +11,9 @@ The conversation URL restores the chat after a reload. PostgreSQL keeps it in th
 
 Run unit tests with `uv run python -m pytest`.
 
-File tools use the local `workspace/` directory by default. Create it and add the text files you want the agent to read, or set `WORKSPACE_DIR` to a dedicated folder in your local environment. The tools skip hidden and credential-related files and do not follow symlinks.
+File tools use the local `workspace/` directory by default. Add the files you want the agent to read there, or set `WORKSPACE_DIR` to a dedicated folder in your local environment. The tools skip hidden and credential-related files and do not follow symlinks.
+
+`read_file` accepts UTF-8 text (32 KiB max), text-bearing PDF, Word `.docx`, and Excel `.xlsx`. Documents have a 5 MiB input cap and a 12,000-character preview cap, with additional page, row, column, and archive limits. Truncated previews are labeled. PDF reading extracts embedded text, and Excel reading uses saved cell values, including cached formula values when present. For scanned pages, use OCR before importing. To read older `.doc` or `.xls` files, save them in a supported format.
 
 ## Web search
 

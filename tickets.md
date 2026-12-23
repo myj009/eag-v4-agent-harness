@@ -97,10 +97,10 @@ Parent PRD: [LLM Agent Assignment MVP](PRD.md). These are proposed implementatio
 
 **Blocked by** — None.
 
-**Status** — Ready for implementation.
+**Status** — Done. Verified in Streamlit against an isolated Docker PostgreSQL database. All three formats returned the expected content, and a fresh browser session restored the reply and complete activity. The suite passed 47 tests with one optional live-provider smoke test skipped.
 
 **What to build** — Extend the existing `read_file` tool to extract text from PDFs, paragraphs and tables from Word `.docx`, and worksheet data from Excel `.xlsx`.
 
-- [ ] The existing text formats and workspace path restrictions still work. The new formats use bounded extraction and label pages or sheets where useful.
-- [ ] Empty, scanned, encrypted, malformed, or oversized inputs produce clear results or errors. Legacy `.doc` and `.xls`, OCR, and formula recalculation are outside this ticket.
-- [ ] The ticket owner verifies sample PDF, Word, and Excel reads end to end through Streamlit and PostgreSQL, along with relevant unit tests and a reload check.
+- [x] The existing text formats and workspace path restrictions still work. The new formats use bounded extraction and label pages or sheets where useful.
+- [x] Empty, scanned, encrypted, malformed, or oversized inputs produce clear results or errors. Legacy `.doc` and `.xls`, OCR, and formula recalculation are outside this ticket.
+- [x] The ticket owner verified sample PDF, Word, and Excel reads end to end through Streamlit and PostgreSQL, along with relevant unit tests and a reload check.
