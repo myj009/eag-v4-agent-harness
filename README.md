@@ -23,7 +23,7 @@ The assistant is instructed to search using public topic terms only. The harness
 
 The page reader opens a public HTTP or HTTPS URL from the chat or a search result and extracts bounded HTML or plain text. It can read quotes that appear in a page’s text. Sites that require JavaScript or block automated requests may need another public source.
 
-Turn budgets default to six model calls and twelve tool executions, including retries. Configure `AGENT_MAX_MODEL_CALLS`, `AGENT_MAX_TOOL_CALLS`, `AGENT_MODEL_TIMEOUT`, `AGENT_TOOL_TIMEOUT`, and `AGENT_CONTEXT_BYTES` in the server environment or local `.env`. Timeouts are in seconds. Interrupted turns keep their saved activity and can be retried by sending the message again.
+Turn budgets default to six model calls and twelve tool executions, including retries. Configure `AGENT_MAX_MODEL_CALLS`, `AGENT_MAX_TOOL_CALLS`, `AGENT_MODEL_TIMEOUT`, `AGENT_TOOL_TIMEOUT`, and `AGENT_CONTEXT_BYTES` in the server environment or local `.env`. Timeouts are in seconds. Independent calls from one Gemini response can run concurrently, with up to three at a time by default. Set `AGENT_MAX_PARALLEL_TOOLS` from 1 to 4. Gemini receives one follow-up message per Gemini response, with results in the original call order. Interrupted turns keep their saved activity and can be retried by sending the message again.
 
 To include the integration tests, set `TEST_DATABASE_URL` to a dedicated test PostgreSQL database before running the same test command.
 

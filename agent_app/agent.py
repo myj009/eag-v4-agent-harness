@@ -1,4 +1,7 @@
 from collections.abc import Callable, Sequence
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, replace
+from itertools import islice
 from time import monotonic
 from urllib.parse import unquote
 import json
@@ -9,7 +12,7 @@ from .activity import ActivityEvent
 from .deadlines import CallDeadlineExceeded, within_deadline
 from .gemini import GeminiModel, ModelError, TransientModelError
 from .store import Message
-from .tools import ToolError, ToolRegistry
+from .tools import Tool, ToolError, ToolRegistry
 from .web_search import URL_TEXT, ensure_public_query, verified_search_links
 
 
@@ -38,6 +41,51 @@ def _bounded_context(saved_history, active_rounds, declarations, limit):
     return [*selected, *active_rounds]
 
 
+_WEB_TOOLS = {"web_search", "read_web_page"}
+_PARALLEL_TOOLS = _WEB_TOOLS | {"read_file", "find_files", "calculate"}
+
+
+@dataclass(frozen=True)
+class _ToolCall:
+    index: int
+    step: int
+    call: types.FunctionCall
+    tool: Tool | None
+    arguments: dict
+    logged_arguments: dict
+    rejection: dict | None = None
+
+    @property
+    def name(self) -> str:
+        return self.call.name or ""
+
+    def event(self, attempt: int) -> dict:
+        return {"name": self.name, "id": self.call.id, "attempt": attempt,
+                "operation_id": f"{self.step}:{self.index}"}
+
+
+def _independent_groups(calls, source_urls, user_urls):
+    batch = []
+    for call in calls:
+        web_waits_for_file = call.name in _WEB_TOOLS and any(item.name == "read_file" for item in batch)
+        page_waits_for_search = (
+            call.name == "read_web_page"
+            and call.arguments.get("url") not in source_urls
+            and call.arguments.get("url") not in user_urls
+            and any(item.name == "web_search" for item in batch)
+        )
+        serial = call.name not in _PARALLEL_TOOLS
+        if batch and (web_waits_for_file or page_waits_for_search or serial):
+            yield batch
+            batch = []
+        if serial:
+            yield [call]
+        else:
+            batch.append(call)
+    if batch:
+        yield batch
+
+
 class Agent:
     def __init__(
         self,
@@ -49,6 +97,7 @@ class Agent:
         model_timeout: float = 30,
         tool_timeout: float = 20,
         context_bytes: int = 96_000,
+        max_parallel_tools: int = 3,
     ):
         self.model = model
         self.tools = tools
@@ -57,6 +106,7 @@ class Agent:
         self.model_timeout = model_timeout
         self.tool_timeout = tool_timeout
         self.context_bytes = context_bytes
+        self.max_parallel_tools = max_parallel_tools
 
     def _generate(self, history, active_rounds, declarations, emit, steps):
         contents = _bounded_context(history, active_rounds, declarations, self.context_bytes)
@@ -81,29 +131,146 @@ class Agent:
             if not isinstance(error, TransientModelError) or attempt == 2 or step == self.max_model_calls:
                 raise error
 
-    def _execute(self, tool, kwargs, name, identifier, arguments, emit, executions):
-        for attempt in (1, 2):
-            if executions >= self.max_tool_calls:
-                raise ModelError("This turn reached its tool limit. Try asking for one step at a time.")
-            executions += 1
-            started = monotonic()
-            emit(ActivityEvent("tool_call", "started", None, {
-                "name": name, "arguments": arguments, "id": identifier, "attempt": attempt,
-            }))
+    def _invoke(self, call: _ToolCall) -> tuple[dict, int]:
+        started = monotonic()
+        try:
+            result = within_deadline(lambda: call.tool.handler(**call.arguments), self.tool_timeout)
+        except CallDeadlineExceeded:
+            result = ToolError("tool_timeout", "The tool timed out. Try a smaller request or try again.").as_result()
+        except ToolError as exc:
+            result = exc.as_result()
+        except Exception:
+            result = ToolError("tool_failed", "The tool failed while processing this request. Try again.").as_result()
+        return result, _elapsed_ms(started)
+
+    def _attempts(self, calls, attempt, emit, results):
+        pending = iter(calls)
+        while batch := list(islice(pending, self.max_parallel_tools)):
+            for call in batch:
+                emit(ActivityEvent("tool_call", "started", None, {
+                    **call.event(attempt), "arguments": call.logged_arguments,
+                }))
+            if len(batch) == 1:
+                outcomes = [self._invoke(batch[0])]
+            else:
+                with ThreadPoolExecutor(max_workers=len(batch), thread_name_prefix="agent-tool") as pool:
+                    outcomes = list(pool.map(self._invoke, batch))
+            for call, (result, elapsed) in zip(batch, outcomes, strict=True):
+                results[call.index] = result
+                emit(ActivityEvent("tool_result", "error" if "error" in result else "ok", elapsed, {
+                    **call.event(attempt), "result": result,
+                }))
+
+    def _prepare(self, calls, step):
+        prepared = []
+        for index, call in enumerate(calls):
+            if not call.name:
+                raise ModelError("Gemini requested a tool without a name. Please try again.")
+            arguments = call.args if call.args is not None else {}
             try:
-                result = within_deadline(lambda: tool.handler(**kwargs), self.tool_timeout)
-            except CallDeadlineExceeded:
-                result = ToolError("tool_timeout", "The tool timed out. Try a smaller request or try again.").as_result()
+                tool, validated = self.tools.validate(call.name, arguments)
             except ToolError as exc:
-                result = exc.as_result()
-            except Exception:
-                result = ToolError("tool_failed", "The tool failed while processing this request. Try again.").as_result()
-            emit(ActivityEvent("tool_result", "error" if "error" in result else "ok", _elapsed_ms(started), {
-                "name": name, "result": result, "id": identifier, "attempt": attempt,
-            }))
-            # Only retry a provider timeout when its first execution has already returned.
-            if result.get("error", {}).get("code") != "search_timeout" or attempt == 2 or executions == self.max_tool_calls:
-                return result, executions
+                prepared.append(_ToolCall(index, step, call, None, {}, arguments, exc.as_result()))
+            else:
+                prepared.append(_ToolCall(index, step, call, tool, validated, arguments))
+        return prepared
+
+    def _guard(self, call, private_context, source_urls, user_urls):
+        if call.rejection is not None:
+            return call
+        try:
+            if call.name == "web_search":
+                ensure_public_query(call.arguments["query"], private_context)
+            elif call.name == "read_web_page":
+                url = call.arguments["url"]
+                ensure_public_query(unquote(url), private_context)
+                if url not in source_urls and url not in user_urls:
+                    raise ToolError("page_url_not_provided", "Use a URL from the user or a web search result.")
+        except ToolError as exc:
+            arguments = call.logged_arguments
+            if exc.code == "private_search_query":
+                if call.name == "read_web_page":
+                    arguments = {"url": "[blocked private URL]"}
+                    exc = ToolError("private_page_url", "Leave private identifiers and credentials out of web page URLs.")
+                else:
+                    arguments = {"query": "[blocked private query]"}
+            elif exc.code == "page_url_not_provided":
+                arguments = {"url": "[URL omitted]"}
+            return replace(call, logged_arguments=arguments, rejection=exc.as_result())
+        return call
+
+    def _dispatch(self, prepared, available, private_context, source_urls, user_urls, emit):
+        results = {}
+        executed = 0
+        retries = []
+        # Protect a first attempt for every valid call before spending spare slots on retries.
+        retry_slots = max(0, available - sum(call.rejection is None for call in prepared))
+        pending = prepared
+        while pending:
+            admitted, overflow = [], []
+            remaining = available - executed
+            for call in pending:
+                if call.rejection is not None:
+                    admitted.append(call)
+                elif remaining:
+                    admitted.append(call)
+                    remaining -= 1
+                else:
+                    overflow.append(call)
+            if not admitted:
+                raise ModelError("This turn reached its tool limit. Try asking for one step at a time.")
+            if any(call.name in _WEB_TOOLS for call in admitted):
+                # Inspect local file results before evaluating any outbound argument.
+                admitted.sort(key=lambda call: call.name != "read_file")
+            for group in _independent_groups(admitted, source_urls, user_urls):
+                ready = []
+                for call in group:
+                    guarded = self._guard(call, private_context, source_urls, user_urls)
+                    if guarded.rejection is None:
+                        ready.append(guarded)
+                        continue
+                    payload = guarded.event(1)
+                    emit(ActivityEvent("tool_call", "started", None, {
+                        **payload, "arguments": guarded.logged_arguments,
+                    }))
+                    emit(ActivityEvent("tool_result", "error", 0, {**payload, "result": guarded.rejection}))
+                    results[guarded.index] = guarded.rejection
+
+                executed += len(ready)
+                self._attempts(ready, 1, emit, results)
+                timed_out = []
+                for call in ready:
+                    result = results[call.index]
+                    if result.get("error", {}).get("code") == "search_timeout":
+                        timed_out.append(call)
+                    self._track_result(call, result, private_context, source_urls)
+
+                # Retry a completed provider timeout while a dependent page may still be waiting.
+                retry_now = timed_out[:retry_slots]
+                retries.extend(timed_out[retry_slots:])
+                self._attempts(retry_now, 2, emit, results)
+                executed += len(retry_now)
+                retry_slots -= len(retry_now)
+                for call in retry_now:
+                    self._track_result(call, results[call.index], private_context, source_urls)
+            pending = overflow
+
+        retry_batch = sorted(retries, key=lambda call: call.index)[:available - executed]
+        self._attempts(retry_batch, 2, emit, results)
+        for call in retry_batch:
+            self._track_result(call, results[call.index], private_context, source_urls)
+        return results, executed + len(retry_batch)
+
+    @staticmethod
+    def _track_result(call, result, private_context, source_urls):
+        if "error" in result:
+            return
+        if call.name == "read_file":
+            private_context.extend(_file_text(result))
+        elif call.name == "web_search":
+            source_urls.update(item["url"] for item in result.get("results", ()))
+        elif call.name == "read_web_page" and "url" in result:
+            source_urls.add(result["url"])
 
     def run(self, messages: Sequence[Message], emit: Callable[[ActivityEvent], None]) -> str:
         history = [
@@ -144,49 +311,15 @@ class Agent:
 
             # Reuse the full model content so Gemini receives unmodified thought signatures.
             active_rounds.append(content)
-            results = []
-            for call in calls:
-                name = call.name or ""
-                arguments = call.args if call.args is not None else {}
-                logged_arguments = arguments
-                rejected = None
-                try:
-                    tool, kwargs = self.tools.validate(name, arguments)
-                    if name == "web_search":
-                        used_web = True
-                        ensure_public_query(kwargs["query"], private_context)
-                    if name == "read_web_page":
-                        used_web = True
-                        url = kwargs["url"]
-                        ensure_public_query(unquote(url), private_context)
-                        if url not in source_urls and url not in user_urls:
-                            raise ToolError("page_url_not_provided", "Use a URL from the user or a web search result.")
-                except ToolError as exc:
-                    rejected = exc.as_result()
-                    if exc.code == "private_search_query":
-                        if name == "read_web_page":
-                            logged_arguments = {"url": "[blocked private URL]"}
-                            rejected = ToolError(
-                                "private_page_url", "Leave private identifiers and credentials out of web page URLs.",
-                            ).as_result()
-                        else:
-                            logged_arguments = {"query": "[blocked private query]"}
-                    elif exc.code == "page_url_not_provided":
-                        logged_arguments = {"url": "[URL omitted]"}
-                if rejected is not None:
-                    emit(ActivityEvent("tool_call", "started", None, {"name": name, "arguments": logged_arguments, "id": call.id}))
-                    result = rejected
-                    emit(ActivityEvent("tool_result", "error", 0, {"name": name, "result": result, "id": call.id}))
-                else:
-                    result, executions = self._execute(tool, kwargs, name, call.id, logged_arguments, emit, executions)
-                if name == "read_file" and "error" not in result:
-                    private_context.extend(_file_text(result))
-                if name == "web_search" and "error" not in result:
-                    source_urls.update(item["url"] for item in result.get("results", ()))
-                if name == "read_web_page" and "url" in result:
-                    source_urls.add(result["url"])
-                if not name:
-                    raise ModelError("Gemini requested a tool without a name. Please try again.")
-                results.append(types.Part.from_function_response(name=name, response=result, id=call.id))
+            prepared = self._prepare(calls, step)
+            used_web = used_web or any(call.name in _WEB_TOOLS and call.tool is not None for call in prepared)
+            outcomes, dispatched = self._dispatch(
+                prepared, self.max_tool_calls - executions, private_context, source_urls, user_urls, emit,
+            )
+            executions += dispatched
+            results = [
+                types.Part.from_function_response(name=call.name, response=outcomes[call.index], id=call.call.id)
+                for call in prepared
+            ]
             active_rounds.append(types.Content(role="user", parts=results))
         raise ModelError("This turn reached its model call limit. Try asking for one step at a time.")

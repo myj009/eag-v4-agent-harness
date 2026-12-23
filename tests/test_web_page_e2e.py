@@ -3,6 +3,7 @@
 from email.message import Message
 from io import BytesIO
 import os
+from threading import Barrier
 from unittest.mock import Mock
 from uuid import uuid4
 
@@ -47,6 +48,8 @@ def test_search_read_and_sum_five_sourced_quotes(monkeypatch):
         _reply(reply),
     ])
     dispatched = []
+    # The first three requests must overlap for the fixture provider to release them.
+    search_wave = Barrier(3, timeout=3)
 
     def generate(self, contents, declarations):
         assert "read_web_page" in {declaration.name for declaration in declarations}
@@ -55,6 +58,8 @@ def test_search_read_and_sum_five_sourced_quotes(monkeypatch):
 
     def search(query, **kwargs):
         ticker = query.split()[0]
+        if ticker in symbols[:3]:
+            search_wave.wait()
         return [{"title": f"{ticker} share price", "href": f"https://quotes.example/{ticker}",
                  "body": "Current quote and company information."}]
 
@@ -82,6 +87,7 @@ def test_search_read_and_sum_five_sourced_quotes(monkeypatch):
     monkeypatch.setenv("DATABASE_URL", url)
     monkeypatch.setenv("GEMINI_API_KEY", "fixture-token-not-used")
     monkeypatch.delenv("AGENT_MAX_TOOL_CALLS", raising=False)
+    monkeypatch.setenv("AGENT_MAX_PARALLEL_TOOLS", "3")
     monkeypatch.setattr("agent_app.gemini.GeminiModel.generate", generate)
     monkeypatch.setattr("agent_app.web_search.DDGS", lambda **kwargs: Mock(text=search))
     monkeypatch.setattr("agent_app.web_page.HTTPSConnection", page_request)
@@ -112,5 +118,9 @@ def test_search_read_and_sum_five_sourced_quotes(monkeypatch):
         assert sum(row.value.startswith("read_web_page · ") for row in activity.text) == 5
         assert reopened.chat_message[-1].markdown[0].value == reply
         assert len(dispatched) == 4
+        search_responses = [part.function_response for part in dispatched[1][-1].parts]
+        assert [result.response["results"][0]["url"] for result in search_responses] == urls
+        page_responses = [part.function_response for part in dispatched[2][-1].parts]
+        assert [result.response["url"] for result in page_responses] == urls
     finally:
         st.cache_resource.clear()

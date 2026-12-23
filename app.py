@@ -36,7 +36,7 @@ def init_service() -> ChatService:
     agent = Agent(
         model, tools, settings.max_model_calls, settings.max_tool_calls,
         model_timeout=settings.model_timeout, tool_timeout=settings.tool_timeout,
-        context_bytes=settings.context_bytes,
+        context_bytes=settings.context_bytes, max_parallel_tools=settings.max_parallel_tools,
     )
     return ChatService(store, agent, secrets=(settings.api_key, settings.database_url))
 

@@ -106,3 +106,14 @@ Parent PRD: [LLM Agent Assignment MVP](PRD.md). These are proposed implementatio
 - [x] The existing text formats and workspace path restrictions still work. The new formats use bounded extraction and label pages or sheets where useful.
 - [x] Empty, scanned, encrypted, malformed, or oversized inputs produce clear results or errors. Legacy `.doc` and `.xls`, OCR, and formula recalculation are outside this ticket.
 - [x] The ticket owner verified sample PDF, Word, and Excel reads end to end through Streamlit and PostgreSQL, along with relevant unit tests and a reload check.
+
+## 09 · Run independent tool calls concurrently
+
+**Status** — Done. Verified through Streamlit and isolated Docker PostgreSQL. The five-quote fixture synchronized three overlapping searches, then checked the ordered search and page results, the calculator result, and restored activity after reload. The combined suite passed 63 tests, with the optional live provider test skipped.
+
+**What to build** — Execute independent calls from the same Gemini response concurrently and return a single ordered follow-up.
+
+- [x] Allow up to three concurrent calls by default and expose a setting from one to four.
+- [x] Preserve Gemini call ordering, call IDs, and original response content. Keep dependent reads and authorization checks in sequence.
+- [x] Apply the existing tool limit to first attempts and retries. Save activity and partial results even when the budget is exhausted.
+- [x] Verify overlap and response ordering with synchronized tests and the Streamlit quote workflow.

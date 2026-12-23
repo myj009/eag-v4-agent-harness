@@ -38,6 +38,8 @@ def _operation_key(event: ActivityEvent) -> tuple[str, ...]:
     if event.kind in {"model_request", "model_response"}:
         # The agent assigns a new step even on a retry.
         return "model", _identity(fields.get("step"))
+    if operation_id := _identity(fields.get("operation_id")):
+        return "tool", operation_id, _identity(fields.get("attempt")) or "1"
     return (
         "tool",
         _identity(fields.get("name")),
