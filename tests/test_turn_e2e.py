@@ -1,5 +1,6 @@
 """AppTest coverage requiring an isolated PostgreSQL database."""
 
+import json
 import os
 from unittest.mock import Mock
 from urllib.parse import urlsplit
@@ -120,6 +121,44 @@ def test_model_limit_does_not_dispatch_unanswerable_tool(database, monkeypatch):
     assert not any(event.kind == "tool_call" for event in database.activity(conversation_id))
 
 
+def test_saved_legacy_activity_shows_summary_and_complete_details(database):
+    conversation_id, turn_id = uuid4(), uuid4()
+    assert database.start_turn(conversation_id, turn_id, "Find current quotes.")
+    legacy_events = [
+        ActivityEvent("model_request", "started", None, {"step": 1, "summary": "Initial request."}),
+        ActivityEvent("model_response", "ok", 800, {
+            "step": 1, "thinking_summary": "Look up the requested quote.",
+            "text": "Checking results.", "tool_calls": ["web_search"],
+        }),
+        ActivityEvent("tool_call", "started", None, {
+            "name": "web_search", "id": "search-1", "arguments": {"query": "GOOGL quote"},
+        }),
+        ActivityEvent("tool_result", "ok", 2300, {
+            "name": "web_search", "id": "search-1", "result": {"results": []},
+        }),
+        ActivityEvent("model_response", "ok", 200, {"step": 2, "tool_calls": ["web_search"] * 4}),
+    ]
+    for event in legacy_events:
+        database.record_activity(turn_id, event)
+    database.fail_turn(turn_id, "This turn reached its tool limit.")
+
+    reopened = _open(conversation_id)
+    activity = reopened.expander[0]
+    assert not reopened.exception
+    assert [row.value for row in activity.text] == [
+        "Model 1 · 1 tool request (web_search) · OK · 800 ms",
+        "web_search · “GOOGL quote” · 0 results · OK · 2.30 s",
+        "Model 2 · 4 tool requests (web_search ×4) · OK · 200 ms",
+    ]
+    assert len(activity.json) == 1
+    assert activity.json[0].proto.expanded is False
+    assert json.loads(activity.json[0].value) == [
+        {"kind": event.kind, "status": event.status, "duration_ms": event.duration_ms, "details": event.details}
+        for event in legacy_events
+    ]
+    assert "tool limit" in reopened.error[0].value
+
+
 def test_chicago_demo_uses_all_tools_and_restores_the_trace(database, monkeypatch):
     monkeypatch.delenv("WORKSPACE_DIR", raising=False)
     search_queries = []
@@ -185,10 +224,10 @@ def test_chicago_demo_uses_all_tools_and_restores_the_trace(database, monkeypatc
     assert not reopened.exception
     assert reopened.chat_message[-1].markdown[0].value == reply
     assert reopened.expander[0].label == "Agent activity"
-    restored = "\n".join(event.value for event in reopened.expander[0].markdown)
+    restored = [event.value for event in reopened.expander[0].text]
     for name in names:
-        assert f"Tool result · {name} · ok" in restored
-    assert "Model response 5 · ok" in restored
+        assert any(event.startswith(f"{name} · ") and " · OK · " in event for event in restored)
+    assert any(event.startswith("Model 5 · Reply ready · OK · ") for event in restored)
     assert len(model_requests) == 5
 
 

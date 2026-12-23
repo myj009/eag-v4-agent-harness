@@ -7,6 +7,7 @@ import psycopg
 import streamlit as st
 
 from agent_app.activity import ActivityEvent, redact
+from agent_app.activity_view import activity_payload, activity_summaries
 from agent_app.agent import Agent
 from agent_app.calculator import CALCULATOR
 from agent_app.chat import ChatService
@@ -72,12 +73,10 @@ def render_activity(events: list[ActivityEvent]) -> None:
     if not events:
         return
     with st.expander("Agent activity", expanded=False):
-        for event in events:
-            duration = "" if event.duration_ms is None else f" · {event.duration_ms} ms"
-            st.write(f"{activity_label(event)} · {event.status}{duration}")
-            details = {key: value for key, value in event.details.items() if value not in (None, "", [])}
-            if details:
-                st.json(details, expanded=True)
+        for summary in activity_summaries(events):
+            st.text(summary)
+        st.caption("Full event details")
+        st.json(activity_payload(events), expanded=False)
 
 
 def main() -> None:
