@@ -1,0 +1,67 @@
+# LLM Agent MVP · Implementation tickets
+
+Parent PRD: [LLM Agent Assignment MVP](PRD.md). These are proposed implementation slices for review before coding. Each ticket can start when its listed blockers are complete.
+
+## 01 · Chat with Gemini and reopen a saved conversation
+
+**Blocked by** — None.
+
+**What to build** — Open the Streamlit app, exchange messages with Gemini Flash, and continue the same chat after refreshing the browser.
+
+- [ ] The app shows a chat-only reply and answers a follow-up using earlier conversation context.
+- [ ] Reload restores the selected conversation. Recreating the PostgreSQL Docker Compose container with its named volume intact preserves the chat.
+- [ ] The backend reads the Gemini key from the environment. Missing configuration gives an actionable error and credential values stay out of the UI, logs, database, and Git.
+- [ ] A browser rerun or repeated submission for the same turn does not duplicate its messages.
+
+## 02 · Calculate in chat and inspect the tool call
+
+**Blocked by** — 01.
+
+**What to build** — Ask for arithmetic and inspect the model call, calculator arguments and result, follow-up call, and final text in the same conversation.
+
+- [ ] Gemini receives the registered calculator declaration with its JSON argument schema and requests it through native function calling. The harness manually dispatches the tool and returns its matching result.
+- [ ] The calculator evaluates bounded arithmetic with decimals and parentheses. Invalid expressions receive a structured error.
+- [ ] An unknown tool or arguments with missing fields or incorrect types cause no tool execution. A fixture shows Gemini correcting an invalid calculator call within the turn budget.
+- [ ] Chat remains visible while activity updates. The per-turn panel is collapsed by default and shows ordered request summaries, visible intermediate output, arguments, results, statuses, durations, and thinking summaries when supplied. Reload restores the activity and its secret redaction.
+
+## 03 · Find and read a workspace file in one turn
+
+**Blocked by** — 02.
+
+**What to build** — Ask a question about a file by partial name and get an answer based on its contents.
+
+- [ ] A fixture shows Gemini finding the file, using its returned relative path in a read call, and answering from the text. Both calls appear in the saved activity.
+- [ ] File discovery and reads stay within the configured read-only workspace. Tests cover a path outside the root, a symlink outside it, and an excluded credential file.
+- [ ] Oversized or unsupported files and empty matches produce bounded, understandable results or errors.
+
+## 04 · Search the public web and cite the answer
+
+**Blocked by** — 02.
+
+**What to build** — Ask a question that needs a public lookup and receive an answer with the source used.
+
+- [ ] The configured search provider returns a bounded list of titles, URLs, and snippets through the registered tool. A fixture verifies the source used appears as a link in the reply.
+- [ ] The activity panel distinguishes an empty result from a provider failure. Search output is treated as data.
+- [ ] The lookup uses public query terms. Coverage with a private value in the conversation verifies it stays out of the outgoing query.
+
+## 05 · Finish cleanly when calls fail or limits are reached
+
+**Blocked by** — 04.
+
+**What to build** — Give users a clear outcome when the agent cannot complete a turn, including any verified progress.
+
+- [ ] The turn stops at the configurable model-call or tool-execution cap. Defaults are six model calls and five tool executions. Context passed into model calls is bounded.
+- [ ] Model and tool calls time out. A transient failure retries at most once per call within the remaining budget. The activity shows both attempts and the retry counts against the corresponding limit.
+- [ ] Fixture failures cover a search timeout, a reached turn cap, and a turn interrupted before completion. The UI identifies the failed or interrupted step, shows available verified information, and offers a next action.
+- [ ] Reload restores the stopped turn and its activity without automatically rerunning the request.
+
+## 06 · Verify the four-tool assignment demo
+
+**Blocked by** — 03 and 05.
+
+**What to build** — Run the Chicago trip demo from the browser and verify the full assignment experience.
+
+- [ ] The fixture run finds the trip file, reads it, searches for public admission information, and calculates $330 before taxes and fees. The outgoing query uses only public terms needed for the lookup.
+- [ ] The answer distinguishes the lodging and admission amounts, links to the sample admissions source, and clearly identifies the fixture figures as sample data.
+- [ ] The saved activity shows four tool calls and five model calls in order, with each result feeding the next request. Refreshing the browser restores the answer and its trace.
+- [ ] A live smoke check verifies Gemini Flash and the configured web search provider. Capture the run steps and observed outcome for submission.

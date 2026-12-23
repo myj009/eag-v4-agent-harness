@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LLM Agent Roadmap</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --paper: #f5f3ed;
+      --surface: #fffefa;
+      --ink: #202d29;
+      --muted: #4f5f55;
+      --line: #d5dbd0;
+      --green: #255745;
+      --tint: #e8efe6;
+      font: 16px/1.6 system-ui, sans-serif;
+      background: var(--paper);
+      color: var(--ink);
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    main { width: min(1080px, calc(100% - 2.5rem)); margin: 0 auto; }
+    header { padding: clamp(2.5rem, 7vw, 5.5rem) 0 2rem; }
+    h1, h2 { font-family: Georgia, serif; font-weight: normal; line-height: 1.08; }
+    h1 { font-size: clamp(2.6rem, 8vw, 5.25rem); letter-spacing: -.055em; margin: 0; }
+    h2 { font-size: clamp(1.8rem, 4vw, 2.65rem); letter-spacing: -.035em; margin: 0 0 .8rem; }
+    h3 { font-size: 1rem; margin: 0 0 .45rem; }
+    p { margin: 0 0 .8rem; }
+    p:last-child { margin-bottom: 0; }
+    .lede { color: var(--muted); margin-top: .9rem; }
+    nav { display: flex; flex-wrap: wrap; gap: .5rem 1.2rem; margin-top: 1.3rem; }
+    a { color: var(--green); text-underline-offset: .2em; }
+    section { margin-bottom: 1.25rem; padding: clamp(1.25rem, 4vw, 2.25rem); border: 1px solid var(--line); border-radius: 18px; background: var(--surface); }
+    ul, ol { padding-left: 1.25rem; margin: 0; }
+    li + li { margin-top: .38rem; }
+    .demo { padding: 1.15rem; border-radius: 12px; background: var(--tint); }
+    blockquote { margin: 0; padding: .65rem .85rem; border-left: 3px solid var(--green); background: var(--surface); }
+    details { margin-top: .85rem; }
+    summary { color: var(--green); font-weight: 650; cursor: pointer; }
+    details ol { margin-top: .55rem; }
+    .trace > li { padding: .55rem 0; }
+    .trace > li + li { border-top: 1px solid var(--line); }
+    .trace strong { display: block; }
+    code { overflow-wrap: anywhere; }
+    .tools { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; margin: 1rem 0; }
+    .tool-group { border-top: 2px solid var(--green); padding: .75rem .9rem; background: var(--paper); }
+    .tool-group ul { list-style: none; padding: 0; }
+    .tool-group li + li { margin-top: .65rem; }
+    .tool-group strong { display: block; }
+    .tool-group span, .note, footer { color: var(--muted); }
+    footer { padding: .35rem 0 2.5rem; font-size: .9rem; }
+    @media (max-width: 680px) {
+      .tools { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>LLM Agent Roadmap</h1>
+      <p class="lede">A browser-based agent with a Python backend and Gemini Flash.</p>
+      <nav aria-label="Roadmap sections">
+        <a href="#mvp">Assignment MVP</a>
+        <a href="#tools">MVP tools</a>
+        <a href="#loop">Worked example</a>
+        <a href="#harness">Harness requirements</a>
+        <a href="#later">Phase 2</a>
+      </nav>
+    </header>
+
+    <section id="mvp">
+      <h2>Phase 1 · Assignment MVP</h2>
+      <ul>
+        <li><strong>Web chat.</strong> Use Streamlit to send messages, show replies, and restore the saved conversation on reload.</li>
+        <li><strong>Conversation storage.</strong> Run PostgreSQL in Docker Compose with a named data volume so conversations, messages, and tool activity survive container recreation.</li>
+        <li><strong>Python backend.</strong> Connect to Gemini Flash and keep the API key on the server.</li>
+        <li><strong>Agent loop.</strong> Send conversation history and tool schemas to Gemini. Validate each requested call, execute it, and return its result. Repeat until Gemini replies or the run reaches a limit.</li>
+        <li><strong>Agent activity.</strong> Keep chat visible by default. Each reply can expand to show model request summaries, visible intermediate output, tool arguments and results, follow-up calls, and thinking summaries when Gemini supplies them.</li>
+      </ul>
+    </section>
+
+    <section id="tools">
+      <h2>MVP tools</h2>
+      <div class="tools">
+        <div class="tool-group">
+          <h3>Local files</h3>
+          <ul>
+            <li><strong>Find files · <code>find_files</code></strong><span>Match filenames or patterns inside the configured workspace and return relative paths.</span></li>
+            <li><strong>Read files · <code>read_file</code></strong><span>Read text from a workspace file up to a size limit.</span></li>
+          </ul>
+        </div>
+        <div class="tool-group">
+          <h3>Web and arithmetic</h3>
+          <ul>
+            <li><strong>Web search · <code>web_search</code></strong><span>Return relevant public results with titles, URLs, and snippets the agent can cite.</span></li>
+            <li><strong>Calculator · <code>calculate</code></strong><span>Evaluate basic arithmetic expressions, including parentheses and decimals.</span></li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section id="loop">
+      <h2>Worked example · One agent turn</h2>
+      <div class="demo">
+        <blockquote>Find my Chicago trip plan, look up adult admission for the museum it names, and calculate the total with lodging.</blockquote>
+        <p>For the assignment demo, the trip file and web search result below use sample data.</p>
+        <details open>
+          <summary>Agent activity</summary>
+          <p>The backend starts with the conversation and tool schemas. After each tool call, it sends the result back with the conversation and prior calls so Gemini can choose the next step.</p>
+          <ol class="trace">
+            <li><strong>Model call 1 · Find the trip plan</strong>Gemini requests <code>find_files(pattern="*chicago*")</code>. The tool returns <code>trips/chicago.md</code>.</li>
+            <li><strong>Model call 2 · Read the matching file</strong>Gemini requests <code>read_file(path="trips/chicago.md")</code>. The file says three adults, two nights at $120 per night per room, one room, and a visit to the Field Museum.</li>
+            <li><strong>Model call 3 · Look up admission</strong>Gemini requests <code>web_search(query="Field Museum adult general admission Chicago official")</code>. The sample search result includes the title and URL of an admissions page and a snippet quoting $30 per adult.</li>
+            <li><strong>Model call 4 · Calculate the total</strong>Gemini requests <code>calculate(expression="2 * 120 + 3 * 30")</code>. The tool returns <code>330</code>.</li>
+            <li><strong>Model call 5 · Final reply</strong>“Estimated total for lodging and admissions is $330 ($240 for the room and $90 for three tickets), before taxes and fees.” The reply links to the admissions source. The backend saves the reply and activity with the conversation.</li>
+          </ol>
+        </details>
+      </div>
+    </section>
+
+    <section id="harness">
+      <h2>Proposed MVP harness requirements</h2>
+      <ul>
+        <li><strong>Declare and validate tool arguments.</strong> Send each tool’s name, description, and JSON parameter schema to Gemini through native function calling. Before execution, the Python harness checks the structured call against the registered tool and validates required fields, types, and allowed values. For example, <code>calculate</code> requires an <code>expression</code> string. If Gemini sends <code>{"expression": 360}</code>, skip execution and return a structured error such as <code>{"code": "invalid_arguments", "message": "expression must be a string"}</code> so it can correct the call. Final chat replies can stay as ordinary text.</li>
+        <li><strong>Keep each turn bounded.</strong> Start with up to six model calls and five tool executions per turn, with per-call timeouts. Count retries toward those limits and show a clear status when a limit is reached.</li>
+        <li><strong>Make errors actionable.</strong> State which step failed, why, and what the user can do. For example, “Web search timed out. I found your lodging estimate of $240. Try again to include museum admission.” Retry a transient failure at most once within the remaining budget.</li>
+        <li><strong>Scope access and trust.</strong> Limit file tools to a read-only workspace, validate resolved paths, and exclude credentials. Use an arithmetic parser for the calculator. Treat retrieved web and file text as data, and keep private file contents out of search queries.</li>
+        <li><strong>Preserve context and evidence.</strong> Keep the structured model and tool exchanges in order, including call identifiers where provided. Bound the context sent to Gemini and cite the web results used in an answer.</li>
+        <li><strong>Save chat and show progress.</strong> Record ordered activity events with tool status and duration as a turn runs. Store the conversation and its activity so they can be reopened after a reload. Redact secrets from displayed events and logs.</li>
+        <li><strong>Verify the main paths.</strong> Use fixture responses to test a chat-only reply, the four-tool demo, invalid arguments, a tool timeout, a turn that hits the cap, and conversation recovery after a reload. Run one live Gemini and web search smoke check before submission.</li>
+      </ul>
+    </section>
+
+    <section id="later">
+      <h2>Phase 2 · After submission</h2>
+      <p>Possible additions after the MVP demo include searching file contents, fetching a known web page, and writing or editing local files.</p>
+    </section>
+
+    <footer>
+      <p><strong>Open decisions</strong> · Exact Flash model, web search provider, and final runtime limits.</p>
+      <p><a href="https://ai.google.dev/gemini-api/docs/function-calling">Gemini function calling</a> · <a href="https://ai.google.dev/gemini-api/docs/thinking">Gemini thinking summaries</a></p>
+    </footer>
+  </main>
+</body>
+</html>
