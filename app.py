@@ -52,6 +52,23 @@ def selected_conversation() -> UUID:
         return conversation_id
 
 
+def chat_title(text: str, limit: int = 40) -> str:
+    cleaned = " ".join(text.split()) or "Untitled chat"
+    return cleaned if len(cleaned) <= limit else f"{cleaned[:limit - 1]}…"
+
+
+def render_chat_list(service: ChatService, current: UUID) -> None:
+    for chat in service.store.conversations():
+        label = chat_title(redact(chat.title, service.secrets))
+        selected = chat.id == current
+        if st.sidebar.button(
+            label, key=f"chat-{chat.id}", help=label, disabled=selected, use_container_width=True,
+            type="primary" if selected else "secondary",
+        ):
+            st.query_params["conversation"] = str(chat.id)
+            st.rerun()
+
+
 def queue_message() -> None:
     prompt = st.session_state.get("message", "")
     if prompt.strip():
@@ -92,6 +109,7 @@ def main() -> None:
         if st.sidebar.button("New chat"):
             st.query_params["conversation"] = str(uuid4())
             st.rerun()
+        render_chat_list(service, conversation_id)
         pending = st.session_state.pop("pending_message", None)
         messages_by_turn = defaultdict(list)
         for message in service.store.messages(conversation_id):

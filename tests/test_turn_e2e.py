@@ -171,7 +171,7 @@ def test_chicago_demo_uses_all_tools_and_restores_the_trace(database, monkeypatc
         return [{"title": "Sample admissions page", "href": sample_source, "body": "Adult admission is $30."}]
 
     def generate(model, contents, declarations):
-        assert {tool.name for tool in declarations} == {*names, "read_web_page"}
+        assert {tool.name for tool in declarations} == {*names, "read_web_page", "stock_quote"}
         model_requests.append(contents)
         step = len(model_requests)
         if step == 1:
@@ -270,3 +270,36 @@ def test_live_gemini_and_public_web_search(monkeypatch):
         assert any(f"]({source})" in reply for source in nasa_urls)
     finally:
         st.cache_resource.clear()
+
+
+def _complete(database, conversation_id, prompt):
+    turn_id = uuid4()
+    database.start_turn(conversation_id, turn_id, prompt)
+    database.complete_turn(turn_id, "Done.")
+
+
+def test_conversation_list_is_recent_first_titled_and_skips_empty_chats(database):
+    first, second = uuid4(), uuid4()
+    before = {chat.id for chat in database.conversations(limit=1000)}
+    _complete(database, first, "First chat opener")
+    _complete(database, second, "Second chat opener")
+    _complete(database, first, "Follow-up in the first chat")
+    listed = [chat for chat in database.conversations(limit=1000) if chat.id not in before]
+    assert [(chat.id, chat.title) for chat in listed] == [(first, "First chat opener"), (second, "Second chat opener")]
+    assert len(database.conversations(limit=1)) == 1
+
+
+def test_sidebar_lists_chats_and_switches_between_them(database):
+    first, second = uuid4(), uuid4()
+    tag = uuid4().hex[:6]
+    first_title, second_title = f"Sidebar first {tag}", f"Sidebar second {tag}"
+    _complete(database, first, first_title)
+    _complete(database, second, second_title)
+    app = _open(second)
+    assert not app.exception
+    buttons = {button.label: button for button in app.sidebar.button}
+    assert buttons[second_title].disabled and not buttons[first_title].disabled
+    buttons[first_title].click().run(timeout=15)
+    assert not app.exception
+    assert app.query_params["conversation"] == str(first)
+    assert any(first_title in message.value for message in app.chat_message[0].markdown)

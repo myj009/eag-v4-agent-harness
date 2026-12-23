@@ -22,6 +22,12 @@ class Turn:
     error: str | None
 
 
+@dataclass(frozen=True)
+class ConversationSummary:
+    id: UUID
+    title: str
+
+
 class PostgresStore:
     def __init__(self, database_url: str):
         self.database_url = database_url
@@ -94,6 +100,23 @@ class PostgresStore:
                 ORDER BY t.position, CASE m.role WHEN 'user' THEN 0 ELSE 1 END
                 """,
                 (conversation_id, through_turn, through_turn),
+            )
+            return cursor.fetchall()
+
+    def conversations(self, limit: int = 30) -> list[ConversationSummary]:
+        """Most recently active conversations, titled by their first user message."""
+        with self.connect() as connection, connection.cursor(row_factory=class_row(ConversationSummary)) as cursor:
+            cursor.execute(
+                """
+                SELECT t.conversation_id AS id,
+                       (array_agg(m.content ORDER BY t.position))[1] AS title
+                FROM turns AS t
+                JOIN messages AS m ON m.turn_id = t.id AND m.role = 'user'
+                GROUP BY t.conversation_id
+                ORDER BY max(t.position) DESC
+                LIMIT %s
+                """,
+                (limit,),
             )
             return cursor.fetchall()
 
