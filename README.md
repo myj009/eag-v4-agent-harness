@@ -1,0 +1,12 @@
+# LLM Agent MVP
+
+## Run locally
+
+1. Install Docker with Compose and [uv](https://docs.astral.sh/uv/). Run `uv sync --python 3.12`.
+2. Create `.env` from `.env.example` if it does not already exist, then set `GEMINI_API_KEY`. `GEMINI_MODEL` is optional.
+3. Start PostgreSQL with `docker compose up -d --wait`.
+4. Start the app with `uv run streamlit run app.py --server.address 127.0.0.1` and open the local URL Streamlit prints.
+
+The conversation URL restores the chat after a reload. PostgreSQL keeps it in the Compose named volume across container recreation. If port 55432 is already in use, set both `POSTGRES_PORT` and the port in `DATABASE_URL` in your local environment.
+
+Run unit tests with `uv run pytest`.

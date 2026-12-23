@@ -6,12 +6,14 @@ Parent PRD: [LLM Agent Assignment MVP](PRD.md). These are proposed implementatio
 
 **Blocked by** — None.
 
+**Status** — Done. Verified seven unit tests and a Streamlit chat test against live Gemini and Docker PostgreSQL. A fresh session restored both turns after container recreation.
+
 **What to build** — Open the Streamlit app, exchange messages with Gemini Flash, and continue the same chat after refreshing the browser.
 
-- [ ] The app shows a chat-only reply and answers a follow-up using earlier conversation context.
-- [ ] Reload restores the selected conversation. Recreating the PostgreSQL Docker Compose container with its named volume intact preserves the chat.
-- [ ] The backend reads the Gemini key from the environment. Missing configuration gives an actionable error and credential values stay out of the UI, logs, database, and Git.
-- [ ] A browser rerun or repeated submission for the same turn does not duplicate its messages.
+- [x] The app shows a chat-only reply and answers a follow-up using earlier conversation context.
+- [x] Reload restores the selected conversation. Recreating the PostgreSQL Docker Compose container with its named volume intact preserves the chat.
+- [x] The backend reads the Gemini key from the environment. Missing configuration gives an actionable error and credential values stay out of the UI, logs, database, and Git.
+- [x] A browser rerun or repeated submission for the same turn does not duplicate its messages.
 
 ## 02 · Calculate in chat and inspect the tool call
 

@@ -1,0 +1,112 @@
+from dataclasses import dataclass
+from uuid import UUID
+
+import psycopg
+from psycopg.rows import class_row
+
+
+@dataclass(frozen=True)
+class Message:
+    role: str
+    content: str
+
+
+@dataclass(frozen=True)
+class Turn:
+    id: UUID
+    status: str
+    error: str | None
+
+
+class PostgresStore:
+    def __init__(self, database_url: str):
+        self.database_url = database_url
+
+    def connect(self):
+        return psycopg.connect(self.database_url, connect_timeout=5)
+
+    def initialize(self) -> None:
+        with self.connect() as connection:
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS conversations (
+                    id UUID PRIMARY KEY,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+                );
+                CREATE TABLE IF NOT EXISTS turns (
+                    id UUID PRIMARY KEY,
+                    conversation_id UUID NOT NULL REFERENCES conversations(id),
+                    position BIGINT GENERATED ALWAYS AS IDENTITY,
+                    status TEXT NOT NULL CHECK (status IN ('running', 'completed', 'failed')),
+                    error TEXT
+                );
+                CREATE TABLE IF NOT EXISTS messages (
+                    turn_id UUID NOT NULL REFERENCES turns(id),
+                    role TEXT NOT NULL CHECK (role IN ('user', 'assistant')),
+                    content TEXT NOT NULL,
+                    PRIMARY KEY (turn_id, role)
+                );
+                CREATE INDEX IF NOT EXISTS turns_conversation_order
+                    ON turns (conversation_id, position);
+            """)
+
+    def start_turn(self, conversation_id: UUID, turn_id: UUID, prompt: str) -> bool:
+        with self.connect() as connection:
+            connection.execute(
+                "INSERT INTO conversations (id) VALUES (%s) ON CONFLICT DO NOTHING",
+                (conversation_id,),
+            )
+            cursor = connection.execute(
+                """
+                INSERT INTO turns (id, conversation_id, status) VALUES (%s, %s, 'running')
+                ON CONFLICT DO NOTHING
+                """,
+                (turn_id, conversation_id),
+            )
+            if cursor.rowcount == 0:
+                return False
+            connection.execute(
+                "INSERT INTO messages (turn_id, role, content) VALUES (%s, 'user', %s)",
+                (turn_id, prompt),
+            )
+        return True
+
+    def messages(self, conversation_id: UUID, through_turn: UUID | None = None) -> list[Message]:
+        with self.connect() as connection, connection.cursor(row_factory=class_row(Message)) as cursor:
+            cursor.execute(
+                """
+                SELECT m.role, m.content FROM messages AS m
+                JOIN turns AS t ON t.id = m.turn_id
+                WHERE t.conversation_id = %s
+                    AND (%s::uuid IS NULL OR t.position <= (SELECT position FROM turns WHERE id = %s))
+                ORDER BY t.position, CASE m.role WHEN 'user' THEN 0 ELSE 1 END
+                """,
+                (conversation_id, through_turn, through_turn),
+            )
+            return cursor.fetchall()
+
+    def turns(self, conversation_id: UUID) -> list[Turn]:
+        with self.connect() as connection, connection.cursor(row_factory=class_row(Turn)) as cursor:
+            cursor.execute(
+                "SELECT id, status, error FROM turns WHERE conversation_id = %s ORDER BY position",
+                (conversation_id,),
+            )
+            return cursor.fetchall()
+
+    def complete_turn(self, turn_id: UUID, content: str) -> None:
+        with self.connect() as connection:
+            updated = connection.execute(
+                "UPDATE turns SET status = 'completed' WHERE id = %s AND status = 'running'",
+                (turn_id,),
+            )
+            if updated.rowcount:
+                connection.execute(
+                    "INSERT INTO messages (turn_id, role, content) VALUES (%s, 'assistant', %s)",
+                    (turn_id, content),
+                )
+
+    def fail_turn(self, turn_id: UUID, error: str) -> None:
+        with self.connect() as connection:
+            connection.execute(
+                "UPDATE turns SET status = 'failed', error = %s WHERE id = %s AND status = 'running'",
+                (error, turn_id),
+            )
