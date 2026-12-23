@@ -9,7 +9,7 @@
 
 The conversation URL restores the chat after a reload. PostgreSQL keeps it in the Compose named volume across container recreation. If port 55432 is already in use, set both `POSTGRES_PORT` and the port in `DATABASE_URL` in your local environment.
 
-Run unit tests with `uv run pytest`.
+Run unit tests with `uv run python -m pytest`.
 
 File tools use the local `workspace/` directory by default. Create it and add the text files you want the agent to read, or set `WORKSPACE_DIR` to a dedicated folder in your local environment. The tools skip hidden and credential-related files and do not follow symlinks.
 

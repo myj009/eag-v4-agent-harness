@@ -44,11 +44,13 @@ Parent PRD: [LLM Agent Assignment MVP](PRD.md). These are proposed implementatio
 
 **Blocked by** — 02.
 
+**Status** — Done. Verified 29 unit tests and two isolated Streamlit end-to-end runs with Compose PostgreSQL. Live Gemini and DDGS returned a cited answer. The fixture rejected a private query, distinguished empty results from a provider error, and restored the validated citation and activity after reload.
+
 **What to build** — Ask a question that needs a public lookup and receive an answer with the source used.
 
-- [ ] The configured search provider returns a bounded list of titles, URLs, and snippets through the registered tool. A fixture verifies the source used appears as a link in the reply.
-- [ ] The activity panel distinguishes an empty result from a provider failure. Search output is treated as data.
-- [ ] The lookup uses public query terms. Coverage with a private value in the conversation verifies it stays out of the outgoing query.
+- [x] The configured search provider returns a bounded list of titles, URLs, and snippets through the registered tool. A fixture verifies the source used appears as a link in the reply.
+- [x] The activity panel distinguishes an empty result from a provider failure. Search output is treated as data.
+- [x] The lookup uses public query terms. Coverage with a private value in the conversation verifies it stays out of the outgoing query.
 
 ## 05 · Finish cleanly when calls fail or limits are reached
 
