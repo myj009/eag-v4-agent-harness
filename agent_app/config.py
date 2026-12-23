@@ -16,6 +16,7 @@ class Settings:
     api_key: str = field(repr=False)
     model: str
     database_url: str = field(repr=False)
+    web_search_backend: str = "auto"
 
 
 def load_settings() -> Settings:
@@ -27,4 +28,5 @@ def load_settings() -> Settings:
         api_key=key,
         model=os.environ.get("GEMINI_MODEL", "").strip() or "gemini-3.5-flash-lite",
         database_url=os.environ.get("DATABASE_URL", "").strip() or DEFAULT_DATABASE_URL,
+        web_search_backend=os.environ.get("WEB_SEARCH_BACKEND", "").strip() or "auto",
     )

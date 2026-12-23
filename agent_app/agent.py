@@ -7,6 +7,11 @@ from .activity import ActivityEvent
 from .gemini import GeminiModel, ModelError
 from .store import Message
 from .tools import ToolError, ToolRegistry
+from .web_search import ensure_public_query, verified_search_links
+
+
+def _file_text(result: dict) -> list[str]:
+    return [value for value in result.values() if isinstance(value, str)]
 
 
 def _elapsed_ms(started: float) -> int:
@@ -36,6 +41,9 @@ class Agent:
         ]
         declarations = self.tools.declarations()
         executions = 0
+        searched = False
+        source_urls: set[str] = set()
+        private_context = [message.content for message in messages if message.role == "user"]
         for step in range(1, self.max_model_calls + 1):
             emit(ActivityEvent("model_request", "started", None, {
                 "step": step,
@@ -50,6 +58,8 @@ class Agent:
             parts = content.parts or []
             calls = [part.function_call for part in parts if part.function_call]
             reply = "\n".join(part.text for part in parts if part.text and not part.thought)
+            if searched and not calls:
+                reply = verified_search_links(reply, source_urls)
             thoughts = "\n".join(part.text for part in parts if part.text and part.thought)
             emit(ActivityEvent("model_response", "ok", _elapsed_ms(started), {
                 "step": step,
@@ -73,11 +83,20 @@ class Agent:
                 started = monotonic()
                 name = call.name or ""
                 arguments = call.args if call.args is not None else {}
-                emit(ActivityEvent("tool_call", "started", None, {"name": name, "arguments": arguments, "id": call.id}))
+                logged_arguments = arguments
+                rejected = None
                 try:
                     tool, kwargs = self.tools.validate(name, arguments)
+                    if name == "web_search":
+                        searched = True
+                        ensure_public_query(kwargs["query"], private_context)
                 except ToolError as exc:
-                    result = exc.as_result()
+                    rejected = exc.as_result()
+                    if exc.code == "private_search_query":
+                        logged_arguments = {"query": "[blocked private query]"}
+                emit(ActivityEvent("tool_call", "started", None, {"name": name, "arguments": logged_arguments, "id": call.id}))
+                if rejected is not None:
+                    result = rejected
                 else:
                     executions += 1
                     try:
@@ -86,6 +105,10 @@ class Agent:
                         result = exc.as_result()
                     except Exception:
                         result = ToolError("tool_failed", "The tool failed while processing this request. Try again.").as_result()
+                if name == "read_file" and "error" not in result:
+                    private_context.extend(_file_text(result))
+                if name == "web_search" and "error" not in result:
+                    source_urls.update(item["url"] for item in result.get("results", ()))
                 emit(ActivityEvent(
                     "tool_result", "error" if "error" in result else "ok", _elapsed_ms(started),
                     {"name": name, "result": result, "id": call.id},

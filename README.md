@@ -12,3 +12,9 @@ The conversation URL restores the chat after a reload. PostgreSQL keeps it in th
 Run unit tests with `uv run pytest`.
 
 File tools use the local `workspace/` directory by default. Create it and add the text files you want the agent to read, or set `WORKSPACE_DIR` to a dedicated folder in your local environment. The tools skip hidden and credential-related files and do not follow symlinks.
+
+## Web search
+
+The web search tool uses DDGS without a separate API key. Set `WEB_SEARCH_BACKEND` to choose a supported search backend. The default is `auto`.
+
+The assistant is instructed to search using public topic terms only. The harness blocks common sensitive patterns, including email addresses, credentials, local paths, and explicitly labeled private values from chat or file results. Unlabeled private values may not be recognized, so use a demo workspace and keep sensitive text out of search requests.

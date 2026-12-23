@@ -15,6 +15,7 @@ from agent_app.gemini import GeminiModel
 from agent_app.store import PostgresStore
 from agent_app.tools import ToolRegistry
 from agent_app.workspace import Workspace
+from agent_app.web_search import search_tool
 
 
 @st.cache_resource
@@ -26,6 +27,7 @@ def init_service() -> ChatService:
     tools = ToolRegistry([
         *workspace.tools(),
         CALCULATOR,
+        search_tool(settings.web_search_backend),
     ])
     model = GeminiModel(settings.api_key, settings.model)
     return ChatService(store, Agent(model, tools), secrets=(settings.api_key, settings.database_url))
