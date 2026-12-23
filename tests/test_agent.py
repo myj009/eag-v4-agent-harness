@@ -131,3 +131,22 @@ def test_handler_deadline_does_not_repeat_in_flight_call():
         assert model.generate.call_args.args[0][-1].parts[0].function_response.response["error"]["code"] == "tool_timeout"
     finally:
         unblock.set()
+
+
+def test_final_step_asks_for_an_answer_without_tools():
+    seen = []
+
+    def receive(contents, declarations):
+        seen.append((list(contents), declarations))
+        if declarations:
+            return _call("calculate", {"expression": "2 + 2"}, f"c{len(seen)}")
+        return types.Content(role="model", parts=[types.Part.from_text(text="Partial answer.")])
+
+    model = Mock()
+    model.generate.side_effect = receive
+    events = []
+    reply = Agent(model, ToolRegistry([CALCULATOR]), max_model_calls=2).run([Message("user", "Go.")], events.append)
+    assert reply == "Partial answer."
+    assert [bool(declarations) for _, declarations in seen] == [True, True, False]
+    assert "Answer now without calling tools" in seen[-1][0][-1].parts[-1].text
+    assert [event.details["step"] for event in events if event.kind == "model_response"] == [1, 2, 3]

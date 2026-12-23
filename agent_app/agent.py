@@ -41,6 +41,10 @@ def _bounded_context(saved_history, active_rounds, declarations, limit):
     return [*selected, *active_rounds]
 
 
+_FINAL_ANSWER = (
+    "Tool budget exhausted. Answer now without calling tools, using only the evidence gathered. "
+    "Label any value you could not source as unavailable, and mark any total built from partial data as partial."
+)
 _WEB_TOOLS = {"web_search", "read_web_page"}
 _PARALLEL_TOOLS = _WEB_TOOLS | {"read_file", "find_files", "calculate"}
 
@@ -109,18 +113,27 @@ class Agent:
         self.max_parallel_tools = max_parallel_tools
 
     def _generate(self, history, active_rounds, declarations, emit, steps):
-        contents = _bounded_context(history, active_rounds, declarations, self.context_bytes)
         for attempt in (1, 2):
             step = next(steps, None)
             if step is None:
                 raise ModelError("This turn reached its model call limit. Try asking for one step at a time.")
+            final = step == self.max_model_calls + 1
+            if final and active_rounds:
+                # Last call: no tools, so the model must answer with the evidence gathered so far.
+                last = active_rounds[-1]
+                rounds = [*active_rounds[:-1], types.Content(role=last.role, parts=[*last.parts, types.Part.from_text(text=_FINAL_ANSWER)])]
+                step_declarations = []
+            else:
+                rounds, step_declarations = active_rounds, declarations
+            contents = _bounded_context(history, rounds, step_declarations, self.context_bytes)
             emit(ActivityEvent("model_request", "started", None, {
                 "step": step, "attempt": attempt,
-                "summary": "Send the conversation and available tools." if not active_rounds else "Send tool results back to Gemini.",
+                "summary": "Ask Gemini for a final answer without tools." if final and active_rounds
+                else "Send the conversation and available tools." if not active_rounds else "Send tool results back to Gemini.",
             }))
             started = monotonic()
             try:
-                content = within_deadline(lambda: self.model.generate(contents, declarations), self.model_timeout)
+                content = within_deadline(lambda: self.model.generate(contents, step_declarations), self.model_timeout)
             except CallDeadlineExceeded:
                 error = ModelError("Gemini timed out. Try a shorter request or try again.")
             except ModelError as exc:
@@ -128,7 +141,7 @@ class Agent:
             else:
                 return step, content, started
             emit(ActivityEvent("model_response", "error", _elapsed_ms(started), {"step": step, "message": str(error)}))
-            if not isinstance(error, TransientModelError) or attempt == 2 or step == self.max_model_calls:
+            if not isinstance(error, TransientModelError) or attempt == 2 or final:
                 raise error
 
     def _invoke(self, call: _ToolCall) -> tuple[dict, int]:
@@ -287,7 +300,7 @@ class Agent:
         private_context = [message.content for message in messages if message.role == "user"]
         user_urls = {match.rstrip(".,;!?") for message in private_context for match in URL_TEXT.findall(message)}
         active_rounds = []
-        steps = iter(range(1, self.max_model_calls + 1))
+        steps = iter(range(1, self.max_model_calls + 2))
         while True:
             step, content, started = self._generate(history, active_rounds, declarations, emit, steps)
             parts = content.parts or []
@@ -306,7 +319,7 @@ class Agent:
                 if reply.strip():
                     return reply.strip()
                 raise ModelError("Gemini returned no chat reply. Try rephrasing your message.")
-            if step == self.max_model_calls:
+            if step > self.max_model_calls:
                 break
 
             # Reuse the full model content so Gemini receives unmodified thought signatures.

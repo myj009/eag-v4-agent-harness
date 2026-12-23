@@ -26,7 +26,7 @@ def test_provider_result_is_normalized_and_bounded(ddgs):
     assert search_tool("auto").handler(query="  museum  tickets ") == {
         "results": [{"title": "Official admission", "url": "https://example.org/admission", "snippet": "Tickets cost $30."}]
     }
-    ddgs.text.assert_called_once_with("museum tickets", max_results=5, backend="auto")
+    ddgs.text.assert_called_once_with("museum tickets", max_results=8, backend="auto")
 
 
 @pytest.mark.parametrize("error, code", [
@@ -41,9 +41,35 @@ def test_provider_failures_have_safe_distinct_codes(ddgs, error, code):
     assert "upstream details" not in str(raised.value)
 
 
-def test_no_results_is_success(ddgs):
+def test_empty_result_tries_fallback_backend_then_reports_note(ddgs):
     ddgs.text.side_effect = DDGSException("No results found.")
-    assert search_tool("auto").handler(query="museum tickets") == {"results": []}
+    result = search_tool("auto").handler(query="museum tickets")
+    assert result["results"] == [] and "blocked or rate-limited" in result["note"]
+    assert [call.kwargs["backend"] for call in ddgs.text.call_args_list] == ["auto", "duckduckgo"]
+
+
+def test_fallback_backend_results_are_used(ddgs):
+    ddgs.text.side_effect = [[], [{"title": "Quote", "href": "https://example.org/q", "body": "AAPL 200"}]]
+    assert search_tool("auto").handler(query="aapl quote") == {
+        "results": [{"title": "Quote", "url": "https://example.org/q", "snippet": "AAPL 200"}]
+    }
+
+
+def test_provider_error_is_not_retried_as_empty(ddgs):
+    ddgs.text.side_effect = DDGSException("blocked")
+    with pytest.raises(ToolError) as raised:
+        search_tool("auto").handler(query="museum tickets")
+    assert raised.value.code == "search_unavailable" and ddgs.text.call_count == 1
+
+
+def test_ad_urls_are_filtered(ddgs):
+    ddgs.text.return_value = [
+        {"title": "Ad", "href": "https://www.bing.com/aclick?ld=abc", "body": ""},
+        {"title": "Ad2", "href": "https://duckduckgo.com/y.js?ad=1", "body": ""},
+        {"title": "Real", "href": "https://finance.yahoo.com/quote/AAPL/", "body": "x"},
+    ]
+    urls = [item["url"] for item in search_tool("auto").handler(query="aapl quote")["results"]]
+    assert urls == ["https://finance.yahoo.com/quote/AAPL/"]
 
 
 @pytest.mark.parametrize("query", ["name@example.org admission", "/Users/test/private.md rates", "museum AB42Z"])
@@ -75,7 +101,7 @@ def test_agent_corrects_a_private_query_and_filters_citations(ddgs):
     result = Agent(model, ToolRegistry([search_tool("auto")])).run(
         [Message("user", "Private booking code: AB42Z. What does museum admission cost?", uuid4())], events.append
     )
-    ddgs.text.assert_called_once_with("museum admission", max_results=5, backend="auto")
+    ddgs.text.assert_called_once_with("museum admission", max_results=8, backend="auto")
     assert "[Official](https://example.org/admission)" in result
     assert "https://elsewhere.invalid" not in result
     assert any(event.details.get("arguments") == {"query": "[blocked private query]"} for event in events)

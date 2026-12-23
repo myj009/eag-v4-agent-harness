@@ -103,7 +103,7 @@ def test_interrupted_turn_restores_activity_without_rerunning(database, monkeypa
     assert [turn.status for turn in database.turns(conversation_id)] == ["running", "completed"]
 
 
-def test_model_limit_does_not_dispatch_unanswerable_tool(database, monkeypatch):
+def test_model_limit_error_when_final_toolless_call_still_requests_a_tool(database, monkeypatch):
     requests = []
 
     def generate(*args):
@@ -117,8 +117,7 @@ def test_model_limit_does_not_dispatch_unanswerable_tool(database, monkeypatch):
     app.chat_input[0].set_value("Calculate two plus two.").run(timeout=15)
     assert not app.exception
     assert "model call limit" in app.error[0].value
-    assert requests == ["model"]
-    assert not any(event.kind == "tool_call" for event in database.activity(conversation_id))
+    assert requests == ["model", "model"]
 
 
 def test_saved_legacy_activity_shows_summary_and_complete_details(database):

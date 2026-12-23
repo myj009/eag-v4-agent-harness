@@ -28,6 +28,13 @@ MARKDOWN_REFERENCE = re.compile(r"(?m)^\s*\[[^\]\n]+\]:\s*<?(https?://[^>\s]+)>?
 URL_TEXT = re.compile(r"https?://[^\s<>\])]+", re.I)
 
 
+FALLBACK_BACKENDS = ("duckduckgo", "brave", "yahoo", "mojeek")
+EMPTY_NOTE = (
+    "The provider returned nothing. This may mean a blocked or rate-limited provider, not that no information exists. "
+    "Do not repeat this search; read a known public page or report the data as unavailable."
+)
+
+
 class SearchArguments(ToolArguments):
     query: str = Field(min_length=2, max_length=240, description="Short public search terms only.")
 
@@ -50,6 +57,16 @@ def _public_url(value: str) -> bool:
     return parsed.scheme in {"http", "https"} and bool(parsed.hostname) and parsed.username is None
 
 
+def _ad_url(value: str) -> bool:
+    parsed = urlsplit(value)
+    host, path = (parsed.hostname or "").casefold(), parsed.path
+    return (
+        (host.endswith("bing.com") and path.startswith("/aclick"))
+        or (host.endswith("duckduckgo.com") and path.startswith("/y.js"))
+        or host.endswith(("doubleclick.net", "googleadservices.com"))
+    )
+
+
 def ensure_public_query(query: str, context: Iterable[str] = ()) -> None:
     normalized = query.casefold()
     private_values = (match.group(1) for text in context for match in PRIVATE_VALUE.finditer(text))
@@ -61,28 +78,37 @@ def ensure_public_query(query: str, context: Iterable[str] = ()) -> None:
         raise ToolError("private_search_query", "Use public topic terms in the search. Leave out private identifiers and credentials.")
 
 
+def _search(query: str, backend: str) -> list[dict]:
+    try:
+        return DDGS(timeout=8).text(query, max_results=8, backend=backend)
+    except TimeoutException:
+        raise ToolError("search_timeout", "Web search timed out. Try a shorter query or try again.") from None
+    except DDGSException as exc:
+        # DDGS uses this specific exception message for a successful empty response.
+        if str(exc) == "No results found.":
+            return []
+        raise ToolError("search_unavailable", "The web search provider could not complete the request. Try again.") from None
+
+
 def search_tool(backend: str) -> Tool:
     def search(query: str) -> dict:
         query = " ".join(query.split())
         if len(query) < 2:
             raise ToolError("invalid_arguments", "Enter a public search query with at least two characters.")
         ensure_public_query(query)
-        try:
-            rows = DDGS(timeout=8).text(query, max_results=5, backend=backend)
-        except TimeoutException:
-            raise ToolError("search_timeout", "Web search timed out. Try a shorter query or try again.") from None
-        except DDGSException as exc:
-            # DDGS uses this specific exception message for a successful empty response.
-            if str(exc) == "No results found.":
-                return {"results": []}
-            raise ToolError("search_unavailable", "The web search provider could not complete the request. Try again.") from None
+        rows = _search(query, backend)
+        if not rows:
+            fallback = next((name for name in FALLBACK_BACKENDS if name != backend), None)
+            rows = _search(query, fallback) if fallback else []
         results = []
-        for row in rows[:5]:
+        for row in rows:
             url = row.get("href", "")
             title = row.get("title", "").strip()
-            if title and len(url) <= 1500 and _public_url(url):
+            if title and len(url) <= 1500 and _public_url(url) and not _ad_url(url):
                 results.append(SearchResult(title[:180], url, row.get("body", "").strip()[:500]).as_dict())
-        return {"results": results}
+            if len(results) == 5:
+                break
+        return {"results": results} if results else {"results": [], "note": EMPTY_NOTE}
 
     return Tool(
         name="web_search",
