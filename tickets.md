@@ -84,14 +84,16 @@ Parent PRD: [LLM Agent Assignment MVP](PRD.md). These are proposed implementatio
 
 **Blocked by** — None.
 
-**Status** — Ready for implementation.
+**Status** — Done.
 
 **What to build** — Let the agent open a public URL from a search result or the user, extract readable content, and cite the page it used.
 
-- [ ] The registered `read_web_page` tool returns the final URL, title when available, and bounded page text. The saved activity shows the URL, outcome, and full stored result.
-- [ ] The fetcher validates destinations and redirects, uses bounded network and response sizes, and keeps fetched content separate from model instructions. Unsupported, blocked, empty, and timed-out pages receive distinct errors.
-- [ ] The agent has enough configurable tool budget to search, read sources, and calculate in one turn. A fixture demonstrates reading five sourced quotes with currency and as-of information before calculating the total. Missing values stay visible.
-- [ ] The ticket owner verifies the fixture end to end through Streamlit and PostgreSQL, and checks live public-page retrieval when available. Live sites may restrict automated reads or require JavaScript.
+- [x] The registered `read_web_page` tool returns the final URL, title when available, and bounded page text. The saved activity shows the URL, outcome, and full stored result.
+- [x] The fetcher validates destinations and redirects, uses bounded network and response sizes, and keeps fetched content separate from model instructions. Unsupported, blocked, empty, and timed-out pages receive distinct errors.
+- [x] The agent has enough configurable tool budget to search, read sources, and calculate in one turn. A fixture demonstrates reading five sourced quotes with currency and as-of information before calculating the total. Missing values stay visible.
+- [x] The ticket owner verifies the fixture end to end through Streamlit and PostgreSQL, and checks live public-page retrieval when available. Live sites may restrict automated reads or require JavaScript.
+
+**Verification** — The combined Streamlit and isolated PostgreSQL suite passed 57 tests with one optional live-provider test skipped. A fixture used five searches, five page reads, and the calculator, then restored the total and activity in a fresh Streamlit session. A separate live check read NASA and used Gemini through Streamlit to open and cite the Apple quote page.
 
 ## 08 · Read PDF, Word, and Excel files from the workspace
 
