@@ -29,8 +29,13 @@ def init_service() -> ChatService:
         CALCULATOR,
         search_tool(settings.web_search_backend),
     ])
-    model = GeminiModel(settings.api_key, settings.model)
-    return ChatService(store, Agent(model, tools), secrets=(settings.api_key, settings.database_url))
+    model = GeminiModel(settings.api_key, settings.model, timeout_seconds=settings.model_timeout)
+    agent = Agent(
+        model, tools, settings.max_model_calls, settings.max_tool_calls,
+        model_timeout=settings.model_timeout, tool_timeout=settings.tool_timeout,
+        context_bytes=settings.context_bytes,
+    )
+    return ChatService(store, agent, secrets=(settings.api_key, settings.database_url))
 
 
 def selected_conversation() -> UUID:
@@ -98,7 +103,10 @@ def main() -> None:
             if turn.error:
                 st.error(turn.error)
             elif turn.status == "running":
-                st.info("A previous reply has not finished. If it was interrupted, send the message again.")
+                if service.is_active(turn.id):
+                    st.info("This turn is still running. Reload to check its status.")
+                else:
+                    st.warning("This turn was interrupted. Open Agent activity to see completed steps, or send the message again to retry.")
         if pending:
             turn_id, prompt = pending
             render_message("user", redact(prompt, service.secrets))

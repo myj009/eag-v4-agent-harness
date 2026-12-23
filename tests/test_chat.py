@@ -68,3 +68,23 @@ def test_activity_saved_and_displayed_with_credentials_redacted():
     assert saved.details == {"query": "[redacted]", "api_key": "[redacted]"}
     callback.assert_called_once_with(saved)
     store.complete_turn.assert_called_once_with(turn_id, "Reply includes [redacted]")
+
+
+def test_failed_turn_preserves_verified_activity_and_unsets_active():
+    from agent_app.activity import ActivityEvent
+
+    store = Mock()
+    runner = Mock()
+    turn_id = uuid4()
+    service = ChatService(store, runner)
+
+    def fail(messages, emit):
+        assert service.is_active(turn_id)
+        emit(ActivityEvent("tool_result", "ok", 1, {"name": "calculate", "result": {"value": 5}}))
+        raise ModelError("The search timed out.")
+
+    runner.run.side_effect = fail
+    assert service.submit(uuid4(), turn_id, "Get a total.")
+    assert not service.is_active(turn_id)
+    store.record_activity.assert_called_once()
+    store.fail_turn.assert_called_once_with(turn_id, "The search timed out. Verified results from calculate are available in Agent activity.")

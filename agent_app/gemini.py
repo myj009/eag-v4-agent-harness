@@ -1,10 +1,15 @@
 from collections.abc import Sequence
 
 from google import genai
-from google.genai import types
+from google.genai import errors, types
+from httpx2 import TimeoutException
 
 
 class ModelError(RuntimeError):
+    pass
+
+
+class TransientModelError(ModelError):
     pass
 
 
@@ -36,6 +41,10 @@ class GeminiModel:
         )
         try:
             response = self.client.models.generate_content(model=self.model, contents=list(contents), config=config)
+        except TimeoutException:
+            raise TransientModelError("Gemini timed out. Try a shorter request or try again.") from None
+        except errors.ServerError:
+            raise TransientModelError("Gemini is temporarily unavailable. Try again.") from None
         except Exception:
             raise ModelError(
                 "Gemini did not complete the request. Check the API key, model, or quota, then try again."

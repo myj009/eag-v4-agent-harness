@@ -18,3 +18,7 @@ File tools use the local `workspace/` directory by default. Create it and add th
 The web search tool uses DDGS without a separate API key. Set `WEB_SEARCH_BACKEND` to choose a supported search backend. The default is `auto`.
 
 The assistant is instructed to search using public topic terms only. The harness blocks common sensitive patterns, including email addresses, credentials, local paths, and explicitly labeled private values from chat or file results. Unlabeled private values may not be recognized, so use a demo workspace and keep sensitive text out of search requests.
+
+Turn budgets default to six model calls and five tool executions, including retries. Configure `AGENT_MAX_MODEL_CALLS`, `AGENT_MAX_TOOL_CALLS`, `AGENT_MODEL_TIMEOUT`, `AGENT_TOOL_TIMEOUT`, and `AGENT_CONTEXT_BYTES` in the server environment or local `.env`. Timeouts are in seconds. Interrupted turns keep their saved activity and can be retried by sending the message again.
+
+To include the integration tests, set `TEST_DATABASE_URL` to a dedicated test PostgreSQL database before running the same test command.

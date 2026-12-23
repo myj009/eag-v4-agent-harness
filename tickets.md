@@ -56,12 +56,14 @@ Parent PRD: [LLM Agent Assignment MVP](PRD.md). These are proposed implementatio
 
 **Blocked by** — 04.
 
+**Status** — Done. Verified 34 unit tests, three Streamlit end-to-end flows with Docker PostgreSQL, and a live Gemini calculator turn.
+
 **What to build** — Give users a clear outcome when the agent cannot complete a turn, including any verified progress.
 
-- [ ] The turn stops at the configurable model-call or tool-execution cap. Defaults are six model calls and five tool executions. Context passed into model calls is bounded.
-- [ ] Model and tool calls time out. A transient failure retries at most once per call within the remaining budget. The activity shows both attempts and the retry counts against the corresponding limit.
-- [ ] Fixture failures cover a search timeout, a reached turn cap, and a turn interrupted before completion. The UI identifies the failed or interrupted step, shows available verified information, and offers a next action.
-- [ ] Reload restores the stopped turn and its activity without automatically rerunning the request.
+- [x] The turn stops at the configurable model-call or tool-execution cap. Defaults are six model calls and five tool executions. Context passed into model calls is bounded.
+- [x] Model and tool calls time out. A transient failure retries at most once per call within the remaining budget. The activity shows both attempts and the retry counts against the corresponding limit.
+- [x] Fixture failures cover a search timeout, a reached turn cap, and a turn interrupted before completion. The UI identifies the failed or interrupted step, shows available verified information, and offers a next action.
+- [x] Reload restores the stopped turn and its activity without automatically rerunning the request.
 
 ## 06 · Verify the four-tool assignment demo
 

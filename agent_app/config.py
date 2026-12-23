@@ -17,6 +17,24 @@ class Settings:
     model: str
     database_url: str = field(repr=False)
     web_search_backend: str = "auto"
+    max_model_calls: int = 6
+    max_tool_calls: int = 5
+    model_timeout: int = 30
+    tool_timeout: int = 20
+    context_bytes: int = 96_000
+
+
+def positive_setting(name: str, default: int) -> int:
+    raw = os.environ.get(name, "").strip()
+    if not raw:
+        return default
+    try:
+        value = int(raw)
+    except ValueError:
+        value = 0
+    if value <= 0:
+        raise ConfigurationError(f"{name} must be a positive integer. Update it and reload.")
+    return value
 
 
 def load_settings() -> Settings:
@@ -28,5 +46,10 @@ def load_settings() -> Settings:
         api_key=key,
         model=os.environ.get("GEMINI_MODEL", "").strip() or "gemini-3.5-flash-lite",
         database_url=os.environ.get("DATABASE_URL", "").strip() or DEFAULT_DATABASE_URL,
+        max_model_calls=positive_setting("AGENT_MAX_MODEL_CALLS", 6),
+        max_tool_calls=positive_setting("AGENT_MAX_TOOL_CALLS", 5),
+        model_timeout=positive_setting("AGENT_MODEL_TIMEOUT", 30),
+        tool_timeout=positive_setting("AGENT_TOOL_TIMEOUT", 20),
+        context_bytes=positive_setting("AGENT_CONTEXT_BYTES", 96_000),
         web_search_backend=os.environ.get("WEB_SEARCH_BACKEND", "").strip() or "auto",
     )

@@ -48,3 +48,86 @@ def test_invalid_and_unknown_calls_are_returned_before_valid_execution():
     assert observed[3][-1].parts[0].function_response.response == {"value": 4}
     assert [event.status for event in events if event.kind == "tool_result"] == ["error", "error", "ok"]
     assert events[-1].details["thinking_summary"] == "This is a provided thinking summary."
+
+
+def test_search_retries_once_and_uses_tool_budget():
+    import pytest
+
+    from agent_app.gemini import ModelError
+    from agent_app.tools import Tool, ToolError
+    from agent_app.web_search import SearchArguments
+
+    search = Mock(side_effect=ToolError("search_timeout", "Search timed out."))
+    tool = Tool("web_search", "Search the web.", SearchArguments, search)
+    model = Mock()
+    model.generate.side_effect = [
+        _call("web_search", {"query": "museum admission"}, "search"),
+        _call("web_search", {"query": "museum opening hours"}, "extra"),
+    ]
+    events = []
+
+    with pytest.raises(ModelError, match="tool limit"):
+        Agent(model, ToolRegistry([tool]), max_tool_calls=2).run([Message("user", "Museum facts.")], events.append)
+
+    assert search.call_count == 2
+    assert [event.details["attempt"] for event in events if event.kind == "tool_result"] == [1, 2]
+
+
+def test_provider_retry_counts_as_model_call():
+    import pytest
+
+    from agent_app.gemini import ModelError, TransientModelError
+
+    model = Mock()
+    model.generate.side_effect = TransientModelError("Gemini timed out.")
+    events = []
+    with pytest.raises(ModelError, match="Gemini timed out"):
+        Agent(model, ToolRegistry([]), max_model_calls=2).run([Message("user", "Hello.")], events.append)
+    assert model.generate.call_count == 2
+    assert [event.details["attempt"] for event in events if event.kind == "model_request"] == [1, 2]
+
+
+def test_context_drops_old_turn_and_preserves_current_protocol():
+    model = Mock()
+    call = _call("calculate", {"expression": "2 + 2"}, "tool")
+    model.generate.side_effect = [
+        call,
+        types.Content(role="model", parts=[types.Part.from_text(text="Four.")]),
+    ]
+    messages = [
+        Message("user", "Past user message " * 200),
+        Message("assistant", "Past assistant answer " * 200),
+        Message("user", "Two plus two?"),
+    ]
+
+    assert Agent(model, ToolRegistry([CALCULATOR]), context_bytes=1200).run(messages, lambda _: None) == "Four."
+    sent_history = model.generate.call_args.args[0]
+    assert len(sent_history) == 3
+    assert sent_history[0].parts[0].text == "Two plus two?"
+    assert sent_history[1] is call
+    assert sent_history[2].parts[0].function_response.id == "tool"
+
+
+def test_handler_deadline_does_not_repeat_in_flight_call():
+    from threading import Event
+
+    from agent_app.tools import Tool
+    from agent_app.web_search import SearchArguments
+
+    entered, unblock = Event(), Event()
+    search = Mock(side_effect=lambda **kwargs: (entered.set(), unblock.wait(2), {"results": []})[-1])
+    tool = Tool("web_search", "Search the web.", SearchArguments, search)
+    model = Mock()
+    model.generate.side_effect = [
+        _call("web_search", {"query": "museum admission"}, "search"),
+        types.Content(role="model", parts=[types.Part.from_text(text="Search timed out.")]),
+    ]
+
+    try:
+        assert Agent(model, ToolRegistry([tool]), tool_timeout=0.05).run(
+            [Message("user", "Museum facts.")], lambda _: None
+        ) == "Search timed out."
+        assert entered.is_set() and search.call_count == 1
+        assert model.generate.call_args.args[0][-1].parts[0].function_response.response["error"]["code"] == "tool_timeout"
+    finally:
+        unblock.set()
