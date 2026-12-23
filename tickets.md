@@ -79,3 +79,28 @@ Parent PRD: [LLM Agent Assignment MVP](PRD.md). These are proposed implementatio
 - [x] A live smoke check verifies Gemini Flash and the configured web search provider. Capture the run steps and observed outcome for submission.
 
 **Verification** — 39 tests passed with the dedicated Compose database and the opt-in live smoke enabled. The fixture restored the complete four-tool trace in a fresh Streamlit session. Live Gemini Flash-Lite used DDGS and cited a returned official NASA source.
+
+## 07 · Open public web pages from chat
+
+**Blocked by** — None.
+
+**Status** — Ready for implementation.
+
+**What to build** — Let the agent open a public URL from a search result or the user, extract readable content, and cite the page it used.
+
+- [ ] The registered `read_web_page` tool returns the final URL, title when available, and bounded page text. The saved activity shows the URL, outcome, and full stored result.
+- [ ] The fetcher validates destinations and redirects, uses bounded network and response sizes, and keeps fetched content separate from model instructions. Unsupported, blocked, empty, and timed-out pages receive distinct errors.
+- [ ] The agent has enough configurable tool budget to search, read sources, and calculate in one turn. A fixture demonstrates reading five sourced quotes with currency and as-of information before calculating the total. Missing values stay visible.
+- [ ] The ticket owner verifies the fixture end to end through Streamlit and PostgreSQL, and checks live public-page retrieval when available. Live sites may restrict automated reads or require JavaScript.
+
+## 08 · Read PDF, Word, and Excel files from the workspace
+
+**Blocked by** — None.
+
+**Status** — Ready for implementation.
+
+**What to build** — Extend the existing `read_file` tool to extract text from PDFs, paragraphs and tables from Word `.docx`, and worksheet data from Excel `.xlsx`.
+
+- [ ] The existing text formats and workspace path restrictions still work. The new formats use bounded extraction and label pages or sheets where useful.
+- [ ] Empty, scanned, encrypted, malformed, or oversized inputs produce clear results or errors. Legacy `.doc` and `.xls`, OCR, and formula recalculation are outside this ticket.
+- [ ] The ticket owner verifies sample PDF, Word, and Excel reads end to end through Streamlit and PostgreSQL, along with relevant unit tests and a reload check.
