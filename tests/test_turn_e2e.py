@@ -14,6 +14,7 @@ from streamlit.testing.v1 import AppTest
 
 from agent_app.activity import ActivityEvent
 from agent_app.store import PostgresStore
+from agent_app.ui import timeline_rows
 
 pytestmark = pytest.mark.skipif(
     not os.environ.get("TEST_DATABASE_URL"), reason="set TEST_DATABASE_URL to run Streamlit/DB tests",
@@ -35,6 +36,7 @@ def database(monkeypatch):
     url = os.environ["TEST_DATABASE_URL"]
     monkeypatch.setenv("DATABASE_URL", url)
     monkeypatch.setenv("GEMINI_API_KEY", "fixture-token-not-used")
+    monkeypatch.setenv("TAVILY_API_KEY", "")  # a real key in .env would bypass the mocked DDGS
     st.cache_resource.clear()
     store = PostgresStore(url)
     store.initialize()
@@ -144,7 +146,7 @@ def test_saved_legacy_activity_shows_summary_and_complete_details(database):
     reopened = _open(conversation_id)
     activity = reopened.expander[0]
     assert not reopened.exception
-    assert [row.value for row in activity.text] == [
+    assert timeline_rows(activity.markdown[0].value) == [
         "Model 1 · 1 tool request (web_search) · OK · 800 ms",
         "web_search · “GOOGL quote” · 0 results · OK · 2.30 s",
         "Model 2 · 4 tool requests (web_search ×4) · OK · 200 ms",
@@ -223,7 +225,7 @@ def test_chicago_demo_uses_all_tools_and_restores_the_trace(database, monkeypatc
     assert not reopened.exception
     assert reopened.chat_message[-1].markdown[0].value == reply
     assert reopened.expander[0].label == "Agent activity"
-    restored = [event.value for event in reopened.expander[0].text]
+    restored = timeline_rows(reopened.expander[0].markdown[0].value)
     for name in names:
         assert any(event.startswith(f"{name} · ") and " · OK · " in event for event in restored)
     assert any(event.startswith("Model 5 · Reply ready · OK · ") for event in restored)

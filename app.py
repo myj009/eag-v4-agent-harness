@@ -15,6 +15,7 @@ from agent_app.config import ConfigurationError, load_settings
 from agent_app.gemini import GeminiModel
 from agent_app.store import PostgresStore
 from agent_app.tools import ToolRegistry
+from agent_app.ui import inject_css, render_header, render_live_status, render_welcome, sidebar_heading, timeline_html
 from agent_app.web_page import WEB_PAGE
 from agent_app.workspace import Workspace
 from agent_app.stock_quote import quote_tool
@@ -94,21 +95,22 @@ def render_activity(events: list[ActivityEvent]) -> None:
     if not events:
         return
     with st.expander("Agent activity", expanded=False):
-        for summary in activity_summaries(events):
-            st.text(summary)
+        st.markdown(timeline_html(activity_summaries(events)), unsafe_allow_html=True)
         st.caption("Full event details")
         st.json(activity_payload(events), expanded=False)
 
 
 def main() -> None:
-    st.set_page_config(page_title="LLM Agent", page_icon="💬")
-    st.title("LLM Agent")
+    st.set_page_config(page_title="LLM Agent", page_icon="✦")
+    inject_css()
+    render_header()
     try:
         service = init_service()
         conversation_id = selected_conversation()
-        if st.sidebar.button("New chat"):
+        if st.sidebar.button("＋ New chat", key="new-chat", type="primary", use_container_width=True):
             st.query_params["conversation"] = str(uuid4())
             st.rerun()
+        sidebar_heading("Recent chats")
         render_chat_list(service, conversation_id)
         pending = st.session_state.pop("pending_message", None)
         messages_by_turn = defaultdict(list)
@@ -117,7 +119,10 @@ def main() -> None:
         events_by_turn = defaultdict(list)
         for event in service.store.activity(conversation_id):
             events_by_turn[event.turn_id].append(event)
-        for turn in service.store.turns(conversation_id):
+        turns = service.store.turns(conversation_id)
+        if not turns and not pending:
+            render_welcome()
+        for turn in turns:
             for message in messages_by_turn[turn.id]:
                 render_message(message.role, message.content)
             render_activity(events_by_turn[turn.id])
@@ -125,17 +130,17 @@ def main() -> None:
                 st.error(turn.error)
             elif turn.status == "running":
                 if service.is_active(turn.id):
-                    st.info("This turn is still running. Reload to check its status.")
+                    render_live_status(st, "This turn is still running. Reload to check its status.")
                 else:
                     st.warning("This turn was interrupted. Open Agent activity to see completed steps, or send the message again to retry.")
         if pending:
             turn_id, prompt = pending
             render_message("user", redact(prompt, service.secrets))
             progress = st.empty()
-            progress.info("Waiting for Gemini…")
+            render_live_status(progress, "Waiting for Gemini…")
             service.submit(
                 conversation_id, turn_id, prompt,
-                on_activity=lambda event: progress.info(activity_label(event)),
+                on_activity=lambda event: render_live_status(progress, activity_label(event)),
             )
             st.rerun()
         st.chat_input("Message the agent", key="message", on_submit=queue_message)

@@ -7,6 +7,7 @@ from google.genai import types
 from streamlit.testing.v1 import AppTest
 
 from agent_app.store import PostgresStore
+from agent_app.ui import timeline_rows
 
 
 @pytest.mark.skipif(
@@ -16,6 +17,7 @@ def test_reads_three_document_formats_and_restores_the_trace(document_workspace,
     url = os.environ["TEST_DATABASE_URL"]
     monkeypatch.setenv("DATABASE_URL", url)
     monkeypatch.setenv("GEMINI_API_KEY", "fixture-gemini-key-not-used")
+    monkeypatch.setenv("TAVILY_API_KEY", "")  # a real key in .env would bypass the mocked DDGS
     monkeypatch.setenv("WORKSPACE_DIR", str(document_workspace))
     files = {
         "receipt.pdf": "PDF receipt total 120 USD",
@@ -60,7 +62,7 @@ def test_reads_three_document_formats_and_restores_the_trace(document_workspace,
         reopened = open_app()
         assert not reopened.exception
         assert reopened.chat_message[-1].markdown[0].value == app.chat_message[-1].markdown[0].value
-        summary = [row.value for row in reopened.expander[0].text]
+        summary = timeline_rows(reopened.expander[0].markdown[0].value)
         assert all(any(f"read_file · “{name}”" in row for row in summary) for name in files)
         assert reopened.expander[0].json[0].value == app.expander[0].json[0].value
     finally:

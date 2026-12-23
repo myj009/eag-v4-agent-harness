@@ -13,6 +13,7 @@ import streamlit as st
 from streamlit.testing.v1 import AppTest
 
 from agent_app.store import PostgresStore
+from agent_app.ui import timeline_rows
 
 
 pytestmark = pytest.mark.skipif(
@@ -86,6 +87,7 @@ def test_search_read_and_sum_five_sourced_quotes(monkeypatch):
     url = os.environ["TEST_DATABASE_URL"]
     monkeypatch.setenv("DATABASE_URL", url)
     monkeypatch.setenv("GEMINI_API_KEY", "fixture-token-not-used")
+    monkeypatch.setenv("TAVILY_API_KEY", "")  # a real key in .env would bypass the mocked DDGS
     monkeypatch.delenv("AGENT_MAX_TOOL_CALLS", raising=False)
     monkeypatch.setenv("AGENT_MAX_PARALLEL_TOOLS", "3")
     monkeypatch.setattr("agent_app.gemini.GeminiModel.generate", generate)
@@ -115,7 +117,7 @@ def test_search_read_and_sum_five_sourced_quotes(monkeypatch):
 
         reopened = open_session()
         activity = reopened.expander[0]
-        assert sum(row.value.startswith("read_web_page · ") for row in activity.text) == 5
+        assert sum(row.startswith("read_web_page · ") for row in timeline_rows(activity.markdown[0].value)) == 5
         assert reopened.chat_message[-1].markdown[0].value == reply
         assert len(dispatched) == 4
         search_responses = [part.function_response for part in dispatched[1][-1].parts]
