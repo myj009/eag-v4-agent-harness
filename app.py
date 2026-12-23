@@ -15,6 +15,7 @@ from agent_app.config import ConfigurationError, load_settings
 from agent_app.gemini import GeminiModel
 from agent_app.store import PostgresStore
 from agent_app.tools import ToolRegistry
+from agent_app.web_page import WEB_PAGE
 from agent_app.workspace import Workspace
 from agent_app.web_search import search_tool
 
@@ -29,6 +30,7 @@ def init_service() -> ChatService:
         *workspace.tools(),
         CALCULATOR,
         search_tool(settings.web_search_backend),
+        WEB_PAGE,
     ])
     model = GeminiModel(settings.api_key, settings.model, timeout_seconds=settings.model_timeout)
     agent = Agent(

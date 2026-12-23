@@ -1,5 +1,6 @@
 from collections.abc import Callable, Sequence
 from time import monotonic
+from urllib.parse import unquote
 import json
 
 from google.genai import types
@@ -9,7 +10,7 @@ from .deadlines import CallDeadlineExceeded, within_deadline
 from .gemini import GeminiModel, ModelError, TransientModelError
 from .store import Message
 from .tools import ToolError, ToolRegistry
-from .web_search import ensure_public_query, verified_search_links
+from .web_search import URL_TEXT, ensure_public_query, verified_search_links
 
 
 def _file_text(result: dict) -> list[str]:
@@ -43,7 +44,7 @@ class Agent:
         model: GeminiModel,
         tools: ToolRegistry,
         max_model_calls: int = 6,
-        max_tool_calls: int = 5,
+        max_tool_calls: int = 12,
         *,
         model_timeout: float = 30,
         tool_timeout: float = 20,
@@ -114,9 +115,10 @@ class Agent:
         ]
         declarations = self.tools.declarations()
         executions = 0
-        searched = False
+        used_web = False
         source_urls: set[str] = set()
         private_context = [message.content for message in messages if message.role == "user"]
+        user_urls = {match.rstrip(".,;!?") for message in private_context for match in URL_TEXT.findall(message)}
         active_rounds = []
         steps = iter(range(1, self.max_model_calls + 1))
         while True:
@@ -124,7 +126,7 @@ class Agent:
             parts = content.parts or []
             calls = [part.function_call for part in parts if part.function_call]
             reply = "\n".join(part.text for part in parts if part.text and not part.thought)
-            if searched and not calls:
+            if used_web and not calls:
                 reply = verified_search_links(reply, source_urls)
             thoughts = "\n".join(part.text for part in parts if part.text and part.thought)
             emit(ActivityEvent("model_response", "ok", _elapsed_ms(started), {
@@ -151,12 +153,26 @@ class Agent:
                 try:
                     tool, kwargs = self.tools.validate(name, arguments)
                     if name == "web_search":
-                        searched = True
+                        used_web = True
                         ensure_public_query(kwargs["query"], private_context)
+                    if name == "read_web_page":
+                        used_web = True
+                        url = kwargs["url"]
+                        ensure_public_query(unquote(url), private_context)
+                        if url not in source_urls and url not in user_urls:
+                            raise ToolError("page_url_not_provided", "Use a URL from the user or a web search result.")
                 except ToolError as exc:
                     rejected = exc.as_result()
                     if exc.code == "private_search_query":
-                        logged_arguments = {"query": "[blocked private query]"}
+                        if name == "read_web_page":
+                            logged_arguments = {"url": "[blocked private URL]"}
+                            rejected = ToolError(
+                                "private_page_url", "Leave private identifiers and credentials out of web page URLs.",
+                            ).as_result()
+                        else:
+                            logged_arguments = {"query": "[blocked private query]"}
+                    elif exc.code == "page_url_not_provided":
+                        logged_arguments = {"url": "[URL omitted]"}
                 if rejected is not None:
                     emit(ActivityEvent("tool_call", "started", None, {"name": name, "arguments": logged_arguments, "id": call.id}))
                     result = rejected
@@ -167,6 +183,8 @@ class Agent:
                     private_context.extend(_file_text(result))
                 if name == "web_search" and "error" not in result:
                     source_urls.update(item["url"] for item in result.get("results", ()))
+                if name == "read_web_page" and "url" in result:
+                    source_urls.add(result["url"])
                 if not name:
                     raise ModelError("Gemini requested a tool without a name. Please try again.")
                 results.append(types.Part.from_function_response(name=name, response=result, id=call.id))

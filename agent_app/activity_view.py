@@ -8,6 +8,7 @@ _START_KINDS = {"model_request", "tool_call"}
 _RESULT_KINDS = {"model_response", "tool_result"}
 _INPUT_FIELDS = {
     "web_search": "query",
+    "read_web_page": "url",
     "calculate": "expression",
     "find_files": "pattern",
     "read_file": "path",
@@ -70,7 +71,7 @@ def _tool_summary(name: str, result: object) -> str:
         return _count(len(result["results"]), "result")
     if name == "find_files" and isinstance(result.get("paths"), list):
         return _count(len(result["paths"]), "file")
-    if name == "read_file" and isinstance(result.get("content"), str):
+    if name in {"read_file", "read_web_page"} and isinstance(result.get("content"), str):
         return _count(len(result["content"]), "character")
     return _short_text(result.get("value"))
 

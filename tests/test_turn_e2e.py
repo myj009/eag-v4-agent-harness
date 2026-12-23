@@ -172,7 +172,7 @@ def test_chicago_demo_uses_all_tools_and_restores_the_trace(database, monkeypatc
         return [{"title": "Sample admissions page", "href": sample_source, "body": "Adult admission is $30."}]
 
     def generate(model, contents, declarations):
-        assert {tool.name for tool in declarations} == set(names)
+        assert {tool.name for tool in declarations} == {*names, "read_web_page"}
         model_requests.append(contents)
         step = len(model_requests)
         if step == 1:

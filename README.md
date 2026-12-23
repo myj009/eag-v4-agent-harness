@@ -15,13 +15,15 @@ File tools use the local `workspace/` directory by default. Add the files you wa
 
 `read_file` accepts UTF-8 text (32 KiB max), text-bearing PDF, Word `.docx`, and Excel `.xlsx`. Documents have a 5 MiB input cap and a 12,000-character preview cap, with additional page, row, column, and archive limits. Truncated previews are labeled. PDF reading extracts embedded text, and Excel reading uses saved cell values, including cached formula values when present. For scanned pages, use OCR before importing. To read older `.doc` or `.xls` files, save them in a supported format.
 
-## Web search
+## Web search and page reading
 
 The web search tool uses DDGS without a separate API key. Set `WEB_SEARCH_BACKEND` to choose a supported search backend. The default is `auto`.
 
 The assistant is instructed to search using public topic terms only. The harness blocks common sensitive patterns, including email addresses, credentials, local paths, and explicitly labeled private values from chat or file results. Unlabeled private values may not be recognized, so use a demo workspace and keep sensitive text out of search requests.
 
-Turn budgets default to six model calls and five tool executions, including retries. Configure `AGENT_MAX_MODEL_CALLS`, `AGENT_MAX_TOOL_CALLS`, `AGENT_MODEL_TIMEOUT`, `AGENT_TOOL_TIMEOUT`, and `AGENT_CONTEXT_BYTES` in the server environment or local `.env`. Timeouts are in seconds. Interrupted turns keep their saved activity and can be retried by sending the message again.
+The page reader opens a public HTTP or HTTPS URL from the chat or a search result and extracts bounded HTML or plain text. It can read quotes that appear in a page’s text. Sites that require JavaScript or block automated requests may need another public source.
+
+Turn budgets default to six model calls and twelve tool executions, including retries. Configure `AGENT_MAX_MODEL_CALLS`, `AGENT_MAX_TOOL_CALLS`, `AGENT_MODEL_TIMEOUT`, `AGENT_TOOL_TIMEOUT`, and `AGENT_CONTEXT_BYTES` in the server environment or local `.env`. Timeouts are in seconds. Interrupted turns keep their saved activity and can be retried by sending the message again.
 
 To include the integration tests, set `TEST_DATABASE_URL` to a dedicated test PostgreSQL database before running the same test command.
 
