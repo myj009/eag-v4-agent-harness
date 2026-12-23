@@ -10,6 +10,7 @@ _INPUT_FIELDS = {
     "web_search": "query",
     "read_web_page": "url",
     "calculate": "expression",
+    "stock_quote": "symbols",
     "find_files": "pattern",
     "read_file": "path",
 }
@@ -18,6 +19,8 @@ _INPUT_FIELDS = {
 def _short_text(value: object, limit: int = 96) -> str:
     if isinstance(value, str):
         cleaned = " ".join(value.split())
+    elif isinstance(value, list) and all(isinstance(item, str) for item in value):
+        cleaned = ", ".join(value)
     elif isinstance(value, (float, int)) and not isinstance(value, bool):
         cleaned = str(value)
     else:
@@ -71,6 +74,8 @@ def _tool_summary(name: str, result: object) -> str:
         return _short_text(error.get("message")) or _short_text(error.get("code"))
     if name == "web_search" and isinstance(result.get("results"), list):
         return _count(len(result["results"]), "result")
+    if name == "stock_quote" and isinstance(result.get("quotes"), list):
+        return f"{sum('price' in item for item in result['quotes'])} of {len(result['quotes'])} quotes"
     if name == "find_files" and isinstance(result.get("paths"), list):
         return _count(len(result["paths"]), "file")
     if name in {"read_file", "read_web_page"} and isinstance(result.get("content"), str):

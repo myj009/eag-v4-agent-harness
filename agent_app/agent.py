@@ -46,7 +46,7 @@ _FINAL_ANSWER = (
     "Label any value you could not source as unavailable, and mark any total built from partial data as partial."
 )
 _WEB_TOOLS = {"web_search", "read_web_page"}
-_PARALLEL_TOOLS = _WEB_TOOLS | {"read_file", "find_files", "calculate"}
+_PARALLEL_TOOLS = _WEB_TOOLS | {"read_file", "find_files", "calculate", "stock_quote"}
 
 
 @dataclass(frozen=True)

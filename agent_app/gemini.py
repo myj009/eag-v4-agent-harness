@@ -37,7 +37,8 @@ class GeminiModel:
                 "If a search snippet lacks the requested facts, call read_web_page on the most relevant returned URL "
                 "(for stock quotes, a finance quote page such as Google Finance, Yahoo Finance, or stockanalysis.com) "
                 "instead of searching again. Never repeat a search that returned no results; read a known page or report the data as unavailable. "
-                "For share prices, calculate only from prices you can source with a ticker, currency, and as-of time. "
+                "For share prices, call stock_quote once with all tickers instead of searching the web, and calculate only from "
+                "prices you can source with a ticker, currency, and as-of time; cite the quote source and as-of time. "
                 "If some quotes are unavailable, identify them and label any subtotal as partial. Reserve a tool call "
                 "for arithmetic and avoid repeating failed lookups when you can answer with available evidence."
             ),

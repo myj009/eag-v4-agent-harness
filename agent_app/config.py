@@ -17,6 +17,7 @@ class Settings:
     model: str
     database_url: str = field(repr=False)
     web_search_backend: str = "auto"
+    quote_api_key: str = field(default="", repr=False)
     max_model_calls: int = 6
     max_tool_calls: int = 12
     max_parallel_tools: int = 3
@@ -57,4 +58,5 @@ def load_settings() -> Settings:
         tool_timeout=positive_setting("AGENT_TOOL_TIMEOUT", 20),
         context_bytes=positive_setting("AGENT_CONTEXT_BYTES", 96_000),
         web_search_backend=os.environ.get("WEB_SEARCH_BACKEND", "").strip() or "auto",
+        quote_api_key=os.environ.get("FINNHUB_API_KEY", "").strip(),
     )
