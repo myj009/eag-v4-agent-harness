@@ -19,12 +19,14 @@ Parent PRD: [LLM Agent Assignment MVP](PRD.md). These are proposed implementatio
 
 **Blocked by** — 01.
 
+**Status** — Done. Verified 17 unit tests, the live Gemini calculator in Streamlit with PostgreSQL trace restoration, and a fixture-driven invalid-argument correction in the same UI flow.
+
 **What to build** — Ask for arithmetic and inspect the model call, calculator arguments and result, follow-up call, and final text in the same conversation.
 
-- [ ] Gemini receives the registered calculator declaration with its JSON argument schema and requests it through native function calling. The harness manually dispatches the tool and returns its matching result.
-- [ ] The calculator evaluates bounded arithmetic with decimals and parentheses. Invalid expressions receive a structured error.
-- [ ] An unknown tool or arguments with missing fields or incorrect types cause no tool execution. A fixture shows Gemini correcting an invalid calculator call within the turn budget.
-- [ ] Chat remains visible while activity updates. The per-turn panel is collapsed by default and shows ordered request summaries, visible intermediate output, arguments, results, statuses, durations, and thinking summaries when supplied. Reload restores the activity and its secret redaction.
+- [x] Gemini receives the registered calculator declaration with its JSON argument schema and requests it through native function calling. The harness manually dispatches the tool and returns its matching result.
+- [x] The calculator evaluates bounded arithmetic with decimals and parentheses. Invalid expressions receive a structured error.
+- [x] An unknown tool or arguments with missing fields or incorrect types cause no tool execution. A fixture shows Gemini correcting an invalid calculator call within the turn budget.
+- [x] Chat remains visible while activity updates. The per-turn panel is collapsed by default and shows ordered request summaries, visible intermediate output, arguments, results, statuses, durations, and thinking summaries when supplied. Reload restores the activity and its secret redaction.
 
 ## 03 · Find and read a workspace file in one turn
 

@@ -1,12 +1,17 @@
+from collections import defaultdict
 from uuid import UUID, uuid4
 
 import psycopg
 import streamlit as st
 
+from agent_app.activity import ActivityEvent, redact
+from agent_app.agent import Agent
+from agent_app.calculator import CALCULATOR
 from agent_app.chat import ChatService
 from agent_app.config import ConfigurationError, load_settings
 from agent_app.gemini import GeminiModel
 from agent_app.store import PostgresStore
+from agent_app.tools import ToolRegistry
 
 
 @st.cache_resource
@@ -14,7 +19,11 @@ def init_service() -> ChatService:
     settings = load_settings()
     store = PostgresStore(settings.database_url)
     store.initialize()
-    return ChatService(store, GeminiModel(settings.api_key, settings.model))
+    tools = ToolRegistry([
+        CALCULATOR,
+    ])
+    model = GeminiModel(settings.api_key, settings.model)
+    return ChatService(store, Agent(model, tools), secrets=(settings.api_key, settings.database_url))
 
 
 def selected_conversation() -> UUID:
@@ -37,6 +46,28 @@ def render_message(role: str, content: str) -> None:
         st.markdown(content)
 
 
+def activity_label(event: ActivityEvent) -> str:
+    if event.kind == "model_request":
+        return f"Model request {event.details['step']}"
+    if event.kind == "model_response":
+        return f"Model response {event.details['step']}"
+    if event.kind == "tool_call":
+        return f"Tool call · {event.details['name']}"
+    return f"Tool result · {event.details['name']}"
+
+
+def render_activity(events: list[ActivityEvent]) -> None:
+    if not events:
+        return
+    with st.expander("Agent activity", expanded=False):
+        for event in events:
+            duration = "" if event.duration_ms is None else f" · {event.duration_ms} ms"
+            st.write(f"{activity_label(event)} · {event.status}{duration}")
+            details = {key: value for key, value in event.details.items() if value not in (None, "", [])}
+            if details:
+                st.json(details, expanded=True)
+
+
 def main() -> None:
     st.set_page_config(page_title="LLM Agent", page_icon="💬")
     st.title("LLM Agent")
@@ -47,18 +78,29 @@ def main() -> None:
             st.query_params["conversation"] = str(uuid4())
             st.rerun()
         pending = st.session_state.pop("pending_message", None)
+        messages_by_turn = defaultdict(list)
         for message in service.store.messages(conversation_id):
-            render_message(message.role, message.content)
+            messages_by_turn[message.turn_id].append(message)
+        events_by_turn = defaultdict(list)
+        for event in service.store.activity(conversation_id):
+            events_by_turn[event.turn_id].append(event)
         for turn in service.store.turns(conversation_id):
+            for message in messages_by_turn[turn.id]:
+                render_message(message.role, message.content)
+            render_activity(events_by_turn[turn.id])
             if turn.error:
                 st.error(turn.error)
             elif turn.status == "running":
                 st.info("A previous reply has not finished. If it was interrupted, send the message again.")
         if pending:
             turn_id, prompt = pending
-            render_message("user", prompt)
-            with st.spinner("Waiting for Gemini…"):
-                service.submit(conversation_id, turn_id, prompt)
+            render_message("user", redact(prompt, service.secrets))
+            progress = st.empty()
+            progress.info("Waiting for Gemini…")
+            service.submit(
+                conversation_id, turn_id, prompt,
+                on_activity=lambda event: progress.info(activity_label(event)),
+            )
             st.rerun()
         st.chat_input("Message the agent", key="message", on_submit=queue_message)
     except ConfigurationError as exc:

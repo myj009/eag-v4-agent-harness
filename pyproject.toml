@@ -5,6 +5,7 @@ requires-python = ">=3.12"
 dependencies = [
     "google-genai>=1.56,<4",
     "psycopg[binary]>=3.2,<4",
+    "pydantic>=2,<3",
     "python-dotenv>=1.1,<2",
     "streamlit>=1.45,<2",
 ]

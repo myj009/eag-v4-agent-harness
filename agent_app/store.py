@@ -3,12 +3,16 @@ from uuid import UUID
 
 import psycopg
 from psycopg.rows import class_row
+from psycopg.types.json import Jsonb
+
+from .activity import ActivityEvent, StoredActivity
 
 
 @dataclass(frozen=True)
 class Message:
     role: str
     content: str
+    turn_id: UUID | None = None
 
 
 @dataclass(frozen=True)
@@ -45,6 +49,15 @@ class PostgresStore:
                     content TEXT NOT NULL,
                     PRIMARY KEY (turn_id, role)
                 );
+                CREATE TABLE IF NOT EXISTS activity (
+                    position BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+                    turn_id UUID NOT NULL REFERENCES turns(id),
+                    kind TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    duration_ms INTEGER,
+                    details JSONB NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS activity_turn_order ON activity (turn_id, position);
                 CREATE INDEX IF NOT EXISTS turns_conversation_order
                     ON turns (conversation_id, position);
             """)
@@ -74,7 +87,7 @@ class PostgresStore:
         with self.connect() as connection, connection.cursor(row_factory=class_row(Message)) as cursor:
             cursor.execute(
                 """
-                SELECT m.role, m.content FROM messages AS m
+                SELECT m.role, m.content, m.turn_id FROM messages AS m
                 JOIN turns AS t ON t.id = m.turn_id
                 WHERE t.conversation_id = %s
                     AND (%s::uuid IS NULL OR t.position <= (SELECT position FROM turns WHERE id = %s))
@@ -110,3 +123,27 @@ class PostgresStore:
                 "UPDATE turns SET status = 'failed', error = %s WHERE id = %s AND status = 'running'",
                 (error, turn_id),
             )
+
+
+    def record_activity(self, turn_id: UUID, event: ActivityEvent) -> None:
+        with self.connect() as connection:
+            connection.execute(
+                """
+                INSERT INTO activity (turn_id, kind, status, duration_ms, details)
+                VALUES (%s, %s, %s, %s, %s)
+                """,
+                (turn_id, event.kind, event.status, event.duration_ms, Jsonb(event.details)),
+            )
+
+    def activity(self, conversation_id: UUID) -> list[StoredActivity]:
+        with self.connect() as connection, connection.cursor(row_factory=class_row(StoredActivity)) as cursor:
+            cursor.execute(
+                """
+                SELECT a.kind, a.status, a.duration_ms, a.details, a.turn_id
+                FROM activity AS a JOIN turns AS t ON t.id = a.turn_id
+                WHERE t.conversation_id = %s
+                ORDER BY a.position
+                """,
+                (conversation_id,),
+            )
+            return cursor.fetchall()

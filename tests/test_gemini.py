@@ -1,25 +1,31 @@
 from unittest.mock import Mock
 
 import pytest
+from google.genai import types
 
+from agent_app.calculator import CALCULATOR
 from agent_app.gemini import GeminiModel, ModelError
-from agent_app.store import Message
 
 
-def test_gemini_sends_saved_messages_in_model_order(monkeypatch):
+def test_gemini_sends_native_declarations_and_disables_automatic_execution(monkeypatch):
     client = Mock()
-    client.models.generate_content.return_value.text = " Here it is. "
+    contents = [types.Content(role="user", parts=[types.Part.from_text(text="Calculate 2 + 2.")])]
+    content = types.Content(role="model", parts=[types.Part.from_text(text="Four.")])
+    client.models.generate_content.return_value.candidates = [types.Candidate(content=content)]
     monkeypatch.setattr("agent_app.gemini.genai.Client", Mock(return_value=client))
     model = GeminiModel("unused-test-key", "test-model")
 
-    assert model.reply([Message("user", "First"), Message("assistant", "Second")]) == "Here it is."
+    assert model.generate(contents, [CALCULATOR.declaration()]) == content
 
     call = client.models.generate_content.call_args.kwargs
     assert call["model"] == "test-model"
-    assert [(part.role, part.parts[0].text) for part in call["contents"]] == [
-        ("user", "First"),
-        ("model", "Second"),
-    ]
+    assert call["contents"] == contents
+    config = call["config"]
+    assert config.automatic_function_calling.disable
+    declaration = config.tools[0].function_declarations[0]
+    assert declaration.name == "calculate"
+    assert declaration.parameters_json_schema["required"] == ["expression"]
+    assert declaration.parameters_json_schema["properties"]["expression"]["type"] == "string"
 
 
 def test_provider_error_does_not_expose_raw_exception(monkeypatch):
@@ -28,6 +34,6 @@ def test_provider_error_does_not_expose_raw_exception(monkeypatch):
     monkeypatch.setattr("agent_app.gemini.genai.Client", Mock(return_value=client))
 
     with pytest.raises(ModelError, match="Gemini did not complete") as error:
-        GeminiModel("unused-test-key", "test-model").reply([Message("user", "Hello")])
+        GeminiModel("unused-test-key", "test-model").generate([], [])
 
     assert "credential" not in str(error.value)

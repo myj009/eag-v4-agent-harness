@@ -3,8 +3,6 @@ from collections.abc import Sequence
 from google import genai
 from google.genai import types
 
-from .store import Message
-
 
 class ModelError(RuntimeError):
     pass
@@ -21,21 +19,20 @@ class GeminiModel:
             ),
         )
 
-    def reply(self, messages: Sequence[Message]) -> str:
-        contents = [
-            types.Content(
-                role="model" if message.role == "assistant" else "user",
-                parts=[types.Part.from_text(text=message.content)],
-            )
-            for message in messages
-        ]
+    def generate(
+        self, contents: Sequence[types.Content], declarations: list[types.FunctionDeclaration]
+    ) -> types.Content:
+        config = types.GenerateContentConfig(
+            tools=[types.Tool(function_declarations=declarations)] if declarations else None,
+            automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
+            thinking_config=types.ThinkingConfig(include_thoughts=True),
+        )
         try:
-            response = self.client.models.generate_content(model=self.model, contents=contents)
-            reply = response.text
+            response = self.client.models.generate_content(model=self.model, contents=list(contents), config=config)
         except Exception:
             raise ModelError(
                 "Gemini did not complete the request. Check the API key, model, or quota, then try again."
             ) from None
-        if not reply or not reply.strip():
+        if not response.candidates or not response.candidates[0].content:
             raise ModelError("Gemini returned no chat reply. Try rephrasing the message.")
-        return reply.strip()
+        return response.candidates[0].content
