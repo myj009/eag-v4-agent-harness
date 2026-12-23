@@ -30,13 +30,15 @@ Parent PRD: [LLM Agent Assignment MVP](PRD.md). These are proposed implementatio
 
 ## 03 · Find and read a workspace file in one turn
 
+**Status** — Done.
+
 **Blocked by** — 02.
 
 **What to build** — Ask a question about a file by partial name and get an answer based on its contents.
 
-- [ ] A fixture shows Gemini finding the file, using its returned relative path in a read call, and answering from the text. Both calls appear in the saved activity.
-- [ ] File discovery and reads stay within the configured read-only workspace. Tests cover a path outside the root, a symlink outside it, and an excluded credential file.
-- [ ] Oversized or unsupported files and empty matches produce bounded, understandable results or errors.
+- [x] A fixture shows Gemini finding the file, using its returned relative path in a read call, and answering from the text. Both calls appear in the saved activity.
+- [x] File discovery and reads stay within the configured read-only workspace. Tests cover a path outside the root, a symlink outside it, and an excluded credential file.
+- [x] Oversized or unsupported files and empty matches produce bounded, understandable results or errors.
 
 ## 04 · Search the public web and cite the answer
 

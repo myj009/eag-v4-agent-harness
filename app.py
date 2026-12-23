@@ -1,4 +1,6 @@
+import os
 from collections import defaultdict
+from pathlib import Path
 from uuid import UUID, uuid4
 
 import psycopg
@@ -12,6 +14,7 @@ from agent_app.config import ConfigurationError, load_settings
 from agent_app.gemini import GeminiModel
 from agent_app.store import PostgresStore
 from agent_app.tools import ToolRegistry
+from agent_app.workspace import Workspace
 
 
 @st.cache_resource
@@ -19,7 +22,9 @@ def init_service() -> ChatService:
     settings = load_settings()
     store = PostgresStore(settings.database_url)
     store.initialize()
+    workspace = Workspace(Path(os.environ.get("WORKSPACE_DIR") or "workspace"))
     tools = ToolRegistry([
+        *workspace.tools(),
         CALCULATOR,
     ])
     model = GeminiModel(settings.api_key, settings.model)
