@@ -29,19 +29,42 @@ def _number(value) -> float | None:
     return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
 
 
-def _fetch(symbol: str, api_key: str) -> dict:
+def _get(path: str, symbol: str, api_key: str) -> tuple[int, bytes]:
     connection = HTTPSConnection(HOST, timeout=TIMEOUT)
     try:
         # The key travels in a header so it never appears in a URL.
-        connection.request("GET", f"/api/v1/quote?symbol={quote(symbol)}", headers={"X-Finnhub-Token": api_key})
+        connection.request("GET", f"/api/v1/{path}?symbol={quote(symbol)}", headers={"X-Finnhub-Token": api_key})
         response = connection.getresponse()
-        status, body = response.status, response.read(MAX_BYTES + 1)
-    except (OSError, HTTPException, socket.timeout):
-        return {"symbol": symbol, "error": {"code": "quote_unavailable", "message": "The quote provider could not be reached."}}
+        return response.status, response.read(MAX_BYTES + 1)
     finally:
         connection.close()
-    if status in {401, 403}:
+
+
+def _market_cap(symbol: str, api_key: str) -> int | None:
+    """Best-effort market cap in USD; any problem simply yields None."""
+    try:
+        status, body = _get("stock/profile2", symbol, api_key)
+        if status != 200 or len(body) > MAX_BYTES:
+            return None
+        data = json.loads(body)
+        millions = _number(data.get("marketCapitalization")) if isinstance(data, dict) else None
+        if not millions or millions <= 0 or millions != millions or millions == float("inf"):
+            return None
+        return round(millions * 1_000_000)
+    except Exception:
+        return None
+
+
+def _fetch(symbol: str, api_key: str) -> dict:
+    try:
+        status, body = _get("quote", symbol, api_key)
+    except (OSError, HTTPException, socket.timeout):
+        return {"symbol": symbol, "error": {"code": "quote_unavailable", "message": "The quote provider could not be reached."}}
+    if status == 401:
         return {"symbol": symbol, "error": {"code": "quote_not_configured", "message": "The quote provider rejected the API key."}}
+    if status == 403:
+        return {"symbol": symbol, "error": {"code": "quote_symbol_not_covered", "message": "This symbol is not covered by the free quote plan "
+                "(non-US and crypto symbols are unavailable). Use another source or report it as unavailable."}}
     if status == 429:
         return {"symbol": symbol, "error": {"code": "quote_rate_limited", "message": "The quote provider rate limit was reached. Try again shortly."}}
     if status != 200 or len(body) > MAX_BYTES:
@@ -74,14 +97,21 @@ def quote_tool(api_key: str) -> Tool:
             raise ToolError("invalid_arguments", "Use US ticker symbols such as AAPL or BRK.B.")
         if not api_key:
             raise ToolError("quote_not_configured", "Stock quotes are not configured. Set FINNHUB_API_KEY and reload.")
-        with ThreadPoolExecutor(max_workers=min(len(cleaned), 5), thread_name_prefix="quote") as pool:
-            rows = list(pool.map(lambda symbol: _fetch(symbol, api_key), cleaned))
+        with ThreadPoolExecutor(max_workers=5, thread_name_prefix="quote") as pool:
+            jobs = [(pool.submit(_fetch, symbol, api_key), pool.submit(_market_cap, symbol, api_key)) for symbol in cleaned]
+            rows = []
+            for row_job, cap_job in jobs:
+                row, cap = row_job.result(), cap_job.result()
+                if "error" not in row and cap:
+                    row["market_cap_usd"] = cap
+                rows.append(row)
         return {"quotes": rows}
 
     return Tool(
         name="stock_quote",
         description="Get the latest share prices for US ticker symbols in one call. Returns price, currency, "
-        "as-of time (UTC) and source per symbol, or a per-symbol error. Use this instead of web search for share prices. "
+        "as-of time (UTC), market capitalization in USD (market_cap_usd) and source per symbol, or a per-symbol error. "
+        "US ticker symbols only (non-US and crypto are not covered). Use this instead of web search for share prices and market capitalization. "
         "FAANG tickers: META, AAPL, AMZN, NFLX, GOOGL.",
         arguments=QuoteArguments,
         handler=get_quotes,

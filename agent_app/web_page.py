@@ -21,6 +21,17 @@ MAX_CONTENT = 4_000
 _REDIRECT_STATUSES = {301, 302, 303, 307, 308}
 _GLOBAL_IPV6 = ip_network("2000::/3")
 _HOST = re.compile(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9][a-z0-9-]{0,62}", re.I)
+_BOT_PHRASES = (
+    "verifying your request", "verify you are human", "verify you are a human", "just a moment",
+    "attention required", "access denied", "captcha", "are you a robot", "unusual traffic",
+    "enable javascript and cookies", "checking your browser",
+)
+_BOT_MAX_CONTENT = 1_500
+_SHELL_MAX_CONTENT = 250
+_SHELL_MIN_BODY = 20_000
+_LANGUAGE_HEADER = re.compile(r"\d+ languages?", re.I)
+_LANGUAGE_RUN = 10
+_LANGUAGE_LINE = 30
 _IGNORED = {"script", "style", "noscript", "template", "nav", "footer", "aside", "svg"}
 _BLOCKS = {
     "article", "blockquote", "br", "div", "h1", "h2", "h3", "h4", "h5", "h6", "li", "main", "p",
@@ -173,6 +184,27 @@ def _extract(body: bytes, media_type: str, charset: str | None) -> tuple[str, st
     return _clean(" ".join(parser.title)), _clean("\n".join((metadata, primary)))
 
 
+def _strip_language_list(content: str) -> str:
+    lines = content.split("\n")
+    for index, line in enumerate(lines):
+        if not _LANGUAGE_HEADER.fullmatch(line):
+            continue
+        end = index + 1
+        while end < len(lines) and len(lines[end]) <= _LANGUAGE_LINE and not re.search(r"[.!?;:]", lines[end]):
+            end += 1
+        if end - index - 1 >= _LANGUAGE_RUN:
+            return "\n".join(lines[:index] + lines[end:])
+    return content
+
+
+def _blocked(title: str, content: str, body_size: int) -> bool:
+    if len(content) <= _BOT_MAX_CONTENT:
+        haystack = f"{title}\n{content}".lower()
+        if any(phrase in haystack for phrase in _BOT_PHRASES):
+            return True
+    return len(content) < _SHELL_MAX_CONTENT and body_size >= _SHELL_MIN_BODY
+
+
 def _remaining(deadline: float) -> float:
     timeout = deadline - monotonic()
     if timeout <= 0:
@@ -258,6 +290,12 @@ def _fetch(url: str) -> dict:
         title, content = _extract(body, media_type, charset)
         if not content:
             raise ToolError("page_empty", "The page supplied no readable text. Try another public source.")
+        content = _strip_language_list(content)
+        if _blocked(title, content, len(body)):
+            raise ToolError(
+                "page_blocked",
+                "The page returned a bot check or no readable content (it may need JavaScript). Try a different source.",
+            )
         return {"url": destination.url, "title": title[:200], "content": content[:MAX_CONTENT],
                 "truncated": len(content) > MAX_CONTENT}
     raise ToolError("page_redirect_error", "The page redirected too many times. Try another public source.")

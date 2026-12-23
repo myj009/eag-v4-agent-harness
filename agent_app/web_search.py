@@ -1,6 +1,11 @@
 from collections.abc import Iterable
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from dataclasses import dataclass
+from http.client import HTTPException, HTTPSConnection
+import json
 import re
+import socket
+import time
 from urllib.parse import urlsplit
 
 from ddgs import DDGS
@@ -28,7 +33,11 @@ MARKDOWN_REFERENCE = re.compile(r"(?m)^\s*\[[^\]\n]+\]:\s*<?(https?://[^>\s]+)>?
 URL_TEXT = re.compile(r"https?://[^\s<>\])]+", re.I)
 
 
-FALLBACK_BACKENDS = ("duckduckgo", "brave", "yahoo", "mojeek")
+RACE_BACKENDS = ("yahoo", "bing", "google")
+RACE_SECONDS = 8
+TAVILY_HOST = "api.tavily.com"
+TAVILY_TIMEOUT = 8
+TAVILY_MAX_BYTES = 256 * 1024
 EMPTY_NOTE = (
     "The provider returned nothing. This may mean a blocked or rate-limited provider, not that no information exists. "
     "Do not repeat this search; read a known public page or report the data as unavailable."
@@ -78,9 +87,52 @@ def ensure_public_query(query: str, context: Iterable[str] = ()) -> None:
         raise ToolError("private_search_query", "Use public topic terms in the search. Leave out private identifiers and credentials.")
 
 
-def _search(query: str, backend: str) -> list[dict]:
+def _normalize(rows: Iterable[dict], url_key: str, body_key: str) -> list[dict]:
+    results = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        url, title, body = row.get(url_key), row.get("title"), row.get(body_key)
+        if not isinstance(url, str) or not isinstance(title, str):
+            continue
+        title = title.strip()
+        if title and len(url) <= 1500 and _public_url(url) and not _ad_url(url):
+            snippet = body.strip()[:500] if isinstance(body, str) else ""
+            results.append(SearchResult(title[:180], url, snippet).as_dict())
+        if len(results) == 5:
+            break
+    return results
+
+
+def _tavily(query: str, api_key: str) -> list[dict]:
+    """Return normalized results, or [] on any failure so the DDGS race can take over."""
+    payload = json.dumps({"query": query, "max_results": 8, "search_depth": "basic", "include_answer": False})
+    connection = HTTPSConnection(TAVILY_HOST, timeout=TAVILY_TIMEOUT)
     try:
-        return DDGS(timeout=8).text(query, max_results=8, backend=backend)
+        # The key travels in a header so it never appears in a URL.
+        connection.request("POST", "/search", body=payload, headers={
+            "Authorization": f"Bearer {api_key}", "Content-Type": "application/json",
+        })
+        response = connection.getresponse()
+        status, body = response.status, response.read(TAVILY_MAX_BYTES + 1)
+    except (OSError, HTTPException, socket.timeout):
+        return []
+    finally:
+        connection.close()
+    if status != 200 or len(body) > TAVILY_MAX_BYTES:
+        return []
+    try:
+        data = json.loads(body)
+    except ValueError:
+        return []
+    rows = data.get("results") if isinstance(data, dict) else None
+    return _normalize(rows, "url", "content") if isinstance(rows, list) else []
+
+
+def _ddgs(query: str, backend: str) -> list[dict]:
+    """Return normalized results ([] for a genuine empty answer); raise ToolError on failure."""
+    try:
+        rows = DDGS(timeout=8).text(query, max_results=8, backend=backend)
     except TimeoutException:
         raise ToolError("search_timeout", "Web search timed out. Try a shorter query or try again.") from None
     except DDGSException as exc:
@@ -88,26 +140,50 @@ def _search(query: str, backend: str) -> list[dict]:
         if str(exc) == "No results found.":
             return []
         raise ToolError("search_unavailable", "The web search provider could not complete the request. Try again.") from None
+    except Exception:
+        raise ToolError("search_unavailable", "The web search provider could not complete the request. Try again.") from None
+    return _normalize(rows or [], "href", "body")
 
 
-def search_tool(backend: str) -> Tool:
+def _race(query: str, backend: str) -> list[dict]:
+    names = list(dict.fromkeys([*([] if backend == "auto" else [backend]), *RACE_BACKENDS]))
+    pool = ThreadPoolExecutor(max_workers=len(names), thread_name_prefix="search")
+    try:
+        pending = {pool.submit(_ddgs, query, name) for name in names}
+        deadline = time.monotonic() + RACE_SECONDS
+        answered, errors = False, []
+        while pending:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            done, pending = wait(pending, timeout=remaining, return_when=FIRST_COMPLETED)
+            for future in done:
+                try:
+                    results = future.result()
+                except ToolError as exc:
+                    errors.append(exc.code)
+                    continue
+                if results:
+                    return results
+                answered = True
+        if answered:
+            return []
+        if pending or "search_timeout" in errors:
+            raise ToolError("search_timeout", "Web search timed out. Try a shorter query or try again.")
+        raise ToolError("search_unavailable", "The web search provider could not complete the request. Try again.")
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
+
+
+def search_tool(backend: str, tavily_api_key: str = "") -> Tool:
     def search(query: str) -> dict:
         query = " ".join(query.split())
         if len(query) < 2:
             raise ToolError("invalid_arguments", "Enter a public search query with at least two characters.")
         ensure_public_query(query)
-        rows = _search(query, backend)
-        if not rows:
-            fallback = next((name for name in FALLBACK_BACKENDS if name != backend), None)
-            rows = _search(query, fallback) if fallback else []
-        results = []
-        for row in rows:
-            url = row.get("href", "")
-            title = row.get("title", "").strip()
-            if title and len(url) <= 1500 and _public_url(url) and not _ad_url(url):
-                results.append(SearchResult(title[:180], url, row.get("body", "").strip()[:500]).as_dict())
-            if len(results) == 5:
-                break
+        results = _tavily(query, tavily_api_key) if tavily_api_key else []
+        if not results:
+            results = _race(query, backend)
         return {"results": results} if results else {"results": [], "note": EMPTY_NOTE}
 
     return Tool(

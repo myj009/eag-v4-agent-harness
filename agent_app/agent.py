@@ -2,7 +2,7 @@ from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from itertools import islice
-from time import monotonic
+from time import monotonic, sleep
 from urllib.parse import unquote
 import json
 
@@ -102,6 +102,7 @@ class Agent:
         tool_timeout: float = 20,
         context_bytes: int = 96_000,
         max_parallel_tools: int = 3,
+        retry_delay: float = 1.5,
     ):
         self.model = model
         self.tools = tools
@@ -111,6 +112,7 @@ class Agent:
         self.tool_timeout = tool_timeout
         self.context_bytes = context_bytes
         self.max_parallel_tools = max_parallel_tools
+        self.retry_delay = retry_delay
 
     def _generate(self, history, active_rounds, declarations, emit, steps):
         for attempt in (1, 2):
@@ -143,6 +145,7 @@ class Agent:
             emit(ActivityEvent("model_response", "error", _elapsed_ms(started), {"step": step, "message": str(error)}))
             if not isinstance(error, TransientModelError) or attempt == 2 or final:
                 raise error
+            sleep(self.retry_delay)
 
     def _invoke(self, call: _ToolCall) -> tuple[dict, int]:
         started = monotonic()

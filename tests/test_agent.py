@@ -82,7 +82,7 @@ def test_provider_retry_counts_as_model_call():
     model.generate.side_effect = TransientModelError("Gemini timed out.")
     events = []
     with pytest.raises(ModelError, match="Gemini timed out"):
-        Agent(model, ToolRegistry([]), max_model_calls=2).run([Message("user", "Hello.")], events.append)
+        Agent(model, ToolRegistry([]), max_model_calls=2, retry_delay=0).run([Message("user", "Hello.")], events.append)
     assert model.generate.call_count == 2
     assert [event.details["attempt"] for event in events if event.kind == "model_request"] == [1, 2]
 
@@ -150,3 +150,34 @@ def test_final_step_asks_for_an_answer_without_tools():
     assert [bool(declarations) for _, declarations in seen] == [True, True, False]
     assert "Answer now without calling tools" in seen[-1][0][-1].parts[-1].text
     assert [event.details["step"] for event in events if event.kind == "model_response"] == [1, 2, 3]
+
+
+def test_transient_error_sleeps_once_then_succeeds(monkeypatch):
+    from agent_app.gemini import TransientModelError
+
+    sleeps = []
+    monkeypatch.setattr("agent_app.agent.sleep", sleeps.append)
+    model = Mock()
+    model.generate.side_effect = [TransientModelError("down"), types.Content(role="model", parts=[types.Part.from_text(text="Hi.")])]
+    assert Agent(model, ToolRegistry([]), retry_delay=0.7).run([Message("user", "Hello.")], lambda _: None) == "Hi."
+    assert sleeps == [0.7]
+
+
+def test_no_sleep_for_non_transient_or_after_final_failure(monkeypatch):
+    import pytest
+
+    from agent_app.gemini import ModelError, TransientModelError
+
+    sleeps = []
+    monkeypatch.setattr("agent_app.agent.sleep", sleeps.append)
+    model = Mock()
+    model.generate.side_effect = ModelError("bad key")
+    with pytest.raises(ModelError):
+        Agent(model, ToolRegistry([])).run([Message("user", "Hello.")], lambda _: None)
+    assert sleeps == []
+    model = Mock()
+    model.generate.side_effect = TransientModelError("down")
+    with pytest.raises(ModelError):
+        Agent(model, ToolRegistry([])).run([Message("user", "Hello.")], lambda _: None)
+    assert model.generate.call_count == 2
+    assert len(sleeps) == 1

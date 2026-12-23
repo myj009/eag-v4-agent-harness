@@ -121,3 +121,48 @@ def test_harness_requires_a_url_from_the_chat_or_search_results():
     reader.assert_not_called()
     assert events[2].details["arguments"] == {"url": "[URL omitted]"}
     assert events[3].details["result"]["error"]["code"] == "page_url_not_provided"
+
+
+def _page(monkeypatch, html):
+    monkeypatch.setattr(
+        web_page, "HTTPSConnection",
+        lambda *args, **kwargs: Mock(getresponse=lambda: Response(html, Content_Type="text/html")),
+    )
+    return lambda: web_page.read_web_page(url="https://example.com/x")
+
+
+def test_bot_check_page_is_blocked(monkeypatch):
+    read = _page(monkeypatch, b"<html><head><title>Verifying...</title></head><body>"
+                 b"<p>Verifying your request...</p><p>Please wait while we verify your session.</p></body></html>")
+    with pytest.raises(ToolError) as error:
+        read()
+    assert error.value.code == "page_blocked"
+
+
+def test_js_shell_is_blocked(monkeypatch):
+    html = b"<html><head><title>App</title><script>" + b"x" * 25_000 + b"</script></head><body><p>Loading</p></body></html>"
+    with pytest.raises(ToolError) as error:
+        _page(monkeypatch, html)()
+    assert error.value.code == "page_blocked"
+
+
+def test_tiny_legitimate_page_is_ok(monkeypatch):
+    html = (b"<html><head><title>Example Domain</title></head><body><div><h1>Example Domain</h1>"
+            b"<p>This domain is for use in illustrative examples in documents.</p></div></body></html>")
+    assert _page(monkeypatch, html)()["title"] == "Example Domain"
+
+
+def test_long_article_mentioning_captcha_is_ok(monkeypatch):
+    text = "A captcha is a challenge test. " + "Real article sentence about things. " * 80
+    html = f"<html><head><title>Article</title></head><body><article><p>{text}</p></article></body></html>".encode()
+    assert "captcha" in _page(monkeypatch, html)()["content"]
+
+
+def test_language_prelude_is_removed(monkeypatch):
+    langs = "".join(f"<li>Lang{i}</li>" for i in range(35))
+    html = (f"<html><head><title>Topic - Wikipedia</title></head><body><main><div>36 languages</div><ul>{langs}</ul>"
+            "<p>Topic is a real subject discussed at length.</p></main></body></html>").encode()
+    result = _page(monkeypatch, html)()
+    assert result["title"] == "Topic - Wikipedia"
+    assert result["content"] == "Topic is a real subject discussed at length."
+    assert result["truncated"] is False

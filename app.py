@@ -30,7 +30,7 @@ def init_service() -> ChatService:
     tools = ToolRegistry([
         *workspace.tools(),
         CALCULATOR,
-        search_tool(settings.web_search_backend),
+        search_tool(settings.web_search_backend, settings.tavily_api_key),
         WEB_PAGE,
         quote_tool(settings.quote_api_key),
     ])
@@ -40,7 +40,7 @@ def init_service() -> ChatService:
         model_timeout=settings.model_timeout, tool_timeout=settings.tool_timeout,
         context_bytes=settings.context_bytes, max_parallel_tools=settings.max_parallel_tools,
     )
-    return ChatService(store, agent, secrets=tuple(item for item in (settings.api_key, settings.database_url, settings.quote_api_key) if item))
+    return ChatService(store, agent, secrets=tuple(item for item in (settings.api_key, settings.database_url, settings.quote_api_key, settings.tavily_api_key) if item))
 
 
 def selected_conversation() -> UUID:

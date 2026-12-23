@@ -21,14 +21,18 @@ def _quote(price, previous=100.0, stamp=1_766_000_000):
 @pytest.fixture
 def finnhub(monkeypatch):
     responses, requests = {}, []
+    profiles = responses.setdefault("__profiles__", {})
 
     def connection(host, timeout):
         conn = MagicMock()
 
         def request(method, target, headers):
             requests.append((host, target, headers))
-            symbol = target.split("symbol=")[1]
-            status, body = responses.get(symbol, (200, _quote(0, 0, 0)))
+            path, symbol = target.split("?symbol=")
+            if path.endswith("/stock/profile2"):
+                status, body = profiles.get(symbol, (200, {}))
+            else:
+                status, body = responses.get(symbol, (200, _quote(0, 0, 0)))
             conn.getresponse.return_value.status = status
             conn.getresponse.return_value.read.return_value = body if isinstance(body, bytes) else json.dumps(body).encode()
 
@@ -47,6 +51,7 @@ def test_quotes_are_normalized_and_key_stays_in_a_header(finnhub):
         "symbol": "AAPL", "price": 250.5, "currency": "USD", "as_of": "2025-12-17T19:33:20Z",
         "source": "Finnhub (finnhub.io)", "previous_close": 100.0, "change_pct": 0.5,
     }
+    assert "market_cap_usd" not in result["quotes"][0]
     assert [item["symbol"] for item in result["quotes"]] == ["AAPL", "META"]
     assert all(host == "finnhub.io" and KEY not in target and headers == {"X-Finnhub-Token": KEY}
                for host, target, headers in requests)
@@ -61,6 +66,63 @@ def test_partial_failures_do_not_fail_the_call(finnhub):
     assert "price" in rows["AAPL"]
     assert [rows[name]["error"]["code"] for name in ("ZZZZ", "NFLX", "AMZN", "META", "GOOGL")] == [
         "quote_unavailable", "quote_rate_limited", "quote_not_configured", "quote_unavailable", "quote_unavailable"]
+
+
+def test_market_cap_is_converted_to_usd(finnhub):
+    responses, requests = finnhub
+    responses.update({"AAPL": (200, _quote(250.5))})
+    responses["__profiles__"]["AAPL"] = (200, {"ticker": "AAPL", "marketCapitalization": 4970151.58})
+    row = quote_tool(KEY).handler(symbols=["AAPL"])["quotes"][0]
+    assert row["market_cap_usd"] == 4_970_151_580_000 and row["price"] == 250.5
+    targets = [target for _, target, _ in requests]
+    assert any("/stock/profile2?symbol=AAPL" in t for t in targets) and all(KEY not in t for t in targets)
+    assert KEY not in json.dumps(row)
+
+
+@pytest.mark.parametrize("profile", [
+    (500, b""), (403, {"error": "no"}), (200, b"not json"), (200, {"marketCapitalization": 0}),
+    (200, {"marketCapitalization": "big"}), (200, {"marketCapitalization": None}), (200, {}), (200, [1]),
+    (200, {"marketCapitalization": -5}), (200, {"marketCapitalization": True}),
+])
+def test_profile_problems_leave_the_price_intact(finnhub, profile):
+    responses, _ = finnhub
+    responses["AAPL"] = (200, _quote(250.5))
+    responses["__profiles__"]["AAPL"] = profile
+    row = quote_tool(KEY).handler(symbols=["AAPL"])["quotes"][0]
+    assert row["price"] == 250.5 and "market_cap_usd" not in row and "error" not in row
+
+
+def test_profile_network_error_leaves_the_price_intact(monkeypatch):
+    def connection(host, timeout):
+        conn = MagicMock()
+
+        def request(method, target, headers):
+            if "profile2" in target:
+                raise OSError("boom")
+            conn.getresponse.return_value.status = 200
+            conn.getresponse.return_value.read.return_value = json.dumps(_quote(10.0)).encode()
+
+        conn.request.side_effect = request
+        return conn
+
+    monkeypatch.setattr("agent_app.stock_quote.HTTPSConnection", connection)
+    row = quote_tool(KEY).handler(symbols=["AAPL"])["quotes"][0]
+    assert row["price"] == 10.0 and "market_cap_usd" not in row
+
+
+def test_forbidden_symbol_is_not_a_key_problem(finnhub):
+    responses, _ = finnhub
+    responses["SAP.DE"] = (403, {"error": "You don't have access to this resource."})
+    row = quote_tool(KEY).handler(symbols=["SAP.DE"])["quotes"][0]
+    assert row["error"]["code"] == "quote_symbol_not_covered" and KEY not in json.dumps(row)
+
+
+def test_failed_quote_gets_no_market_cap(finnhub):
+    responses, _ = finnhub
+    responses["ZZZZ"] = (200, _quote(0, 0, 0))
+    responses["__profiles__"]["ZZZZ"] = (200, {"marketCapitalization": 5})
+    row = quote_tool(KEY).handler(symbols=["ZZZZ"])["quotes"][0]
+    assert "market_cap_usd" not in row and row["error"]["code"] == "quote_unavailable"
 
 
 def test_network_failure_is_a_safe_per_symbol_error(monkeypatch):

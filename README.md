@@ -19,7 +19,9 @@ File tools use the local `workspace/` directory by default. Add the files you wa
 
 Set `FINNHUB_API_KEY` (free key from finnhub.io) to enable the `stock_quote` tool for US share prices.
 
-The web search tool uses DDGS without a separate API key. Set `WEB_SEARCH_BACKEND` to choose a supported search backend. The default is `auto`.
+Set `TAVILY_API_KEY` (free key from tavily.com) to make Tavily the primary web search provider; without it, or when it fails, search races Yahoo, Bing and Google through DDGS (no key needed).
+
+The DDGS fallback needs no API key. Set `WEB_SEARCH_BACKEND` to choose a supported search backend. The default is `auto`.
 
 The assistant is instructed to search using public topic terms only. The harness blocks common sensitive patterns, including email addresses, credentials, local paths, and explicitly labeled private values from chat or file results. Unlabeled private values may not be recognized, so use a demo workspace and keep sensitive text out of search requests.
 
