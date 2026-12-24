@@ -15,7 +15,7 @@ from agent_app.config import ConfigurationError, load_settings
 from agent_app.gemini import GeminiModel
 from agent_app.store import PostgresStore
 from agent_app.tools import ToolRegistry
-from agent_app.ui import current_theme, inject_css, render_header, render_theme_toggle, render_live_status, render_welcome, sidebar_heading, timeline_html
+from agent_app.ui import current_theme, inject_css, render_header, render_live_status, render_welcome, sidebar_heading, timeline_html
 from agent_app.web_page import WEB_PAGE
 from agent_app.workspace import Workspace
 from agent_app.stock_quote import quote_tool
@@ -131,7 +131,7 @@ def main() -> None:
     st.set_page_config(page_title="LLM Agent", page_icon="✦")
     theme = current_theme()
     inject_css(theme)
-    render_header()
+    render_header(theme)
     try:
         service = init_service()
         conversation_id = selected_conversation()
@@ -140,7 +140,6 @@ def main() -> None:
             st.rerun()
         sidebar_heading("Recent chats")
         render_chat_list(service, conversation_id)
-        render_theme_toggle(theme)
         pending = st.session_state.pop("pending_message", None)
         messages_by_turn = defaultdict(list)
         for message in service.store.messages(conversation_id):

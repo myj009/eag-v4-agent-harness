@@ -81,32 +81,47 @@ def test_palettes_meet_wcag_aa_for_body_text():
 
 
 def _theme_app():
-    from agent_app.ui import current_theme, inject_css, render_theme_toggle
+    from agent_app.ui import current_theme, inject_css, render_header
     theme = current_theme()
     inject_css(theme)
-    render_theme_toggle(theme)
+    render_header(theme)
 
 
 def test_toggle_reflects_theme_param():
     app = AppTest.from_function(_theme_app)
-    assert not app.run().sidebar.toggle(key="theme-toggle").value
+    assert not app.run().main.toggle(key="theme-toggle").value
     app = AppTest.from_function(_theme_app)
     app.query_params["theme"] = "light"
-    assert app.run().sidebar.toggle(key="theme-toggle").value
+    assert app.run().main.toggle(key="theme-toggle").value
     app = AppTest.from_function(_theme_app)
     app.query_params["theme"] = "bogus"
-    assert not app.run().sidebar.toggle(key="theme-toggle").value
+    assert not app.run().main.toggle(key="theme-toggle").value
 
 
 def test_flipping_toggle_sets_param_and_preserves_conversation():
     app = AppTest.from_function(_theme_app)
     app.query_params["conversation"] = "11111111-1111-1111-1111-111111111111"
     app.run()
-    app.sidebar.toggle(key="theme-toggle").set_value(True).run()
+    app.main.toggle(key="theme-toggle").set_value(True).run()
     assert app.query_params["theme"] == ["light"] or app.query_params["theme"] == "light"
     assert app.query_params["conversation"] in ("11111111-1111-1111-1111-111111111111", ["11111111-1111-1111-1111-111111111111"])
-    assert app.sidebar.toggle(key="theme-toggle").value
-    app.sidebar.toggle(key="theme-toggle").set_value(False).run()
+    assert app.main.toggle(key="theme-toggle").value
+    app.main.toggle(key="theme-toggle").set_value(False).run()
     assert "theme" not in app.query_params
     assert "conversation" in app.query_params
-    assert not app.sidebar.toggle(key="theme-toggle").value
+    assert not app.main.toggle(key="theme-toggle").value
+
+
+def test_topbar_css_uses_variables_only():
+    import re
+    from agent_app.ui import css_for
+    for theme in ("dark", "light"):
+        rules = [line for line in css_for(theme).splitlines() if "st-key-topbar" in line]
+        assert rules
+        assert not any(re.search(r"#[0-9a-fA-F]{3,8}\b", line) for line in rules)
+
+
+def test_header_renders_toggle_without_database():
+    app = AppTest.from_function(_theme_app).run()
+    assert not app.exception
+    assert app.main.toggle(key="theme-toggle").label == "Light mode"

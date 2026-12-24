@@ -36,6 +36,12 @@ header[data-testid="stHeader"] { background:transparent; }
 section.main, [data-testid="stMain"] { overflow-x:hidden; }
 
 /* header */
+.st-key-topbar [data-testid="stHorizontalBlock"] { flex-wrap:nowrap; gap:.5rem; }
+.st-key-topbar [data-testid="stColumn"]:first-child { flex:1 1 0; min-width:0 !important; }
+.st-key-topbar [data-testid="stColumn"]:last-child { flex:0 0 auto; width:auto !important; min-width:max-content !important; }
+@media (max-width:480px) { .st-key-topbar .app-tagline { display:none; } }
+.st-key-topbar [data-testid="stToggle"] { justify-content:flex-end; }
+.st-key-topbar [data-testid="stToggle"] p { font-size:.82rem; color:var(--muted); }
 .app-header { display:flex; align-items:center; gap:.75rem; margin:0 0 1.25rem; }
 .app-logo { width:36px; height:36px; border-radius:11px; display:grid; place-items:center; color:#fff;
   font-weight:700; background:linear-gradient(135deg,var(--accent-2),var(--accent)); box-shadow:0 4px 18px #6366f155; }
@@ -207,19 +213,24 @@ def _on_theme_toggle() -> None:
 
 
 def render_theme_toggle(theme: str) -> None:
-    """Sidebar switch; the query param is the source of truth so it survives reloads."""
+    """Labelled switch in the top bar; the query param is the source of truth so it survives reloads."""
     st.session_state[THEME_TOGGLE_KEY] = theme == "light"
-    st.sidebar.toggle("Light mode", key=THEME_TOGGLE_KEY, on_change=_on_theme_toggle)
+    st.toggle("Light mode", key=THEME_TOGGLE_KEY, on_change=_on_theme_toggle)
 
 
-def render_header() -> None:
-    st.markdown(
-        '<div class="app-header"><div class="app-logo">✦</div><div>'
-        '<div class="app-title">LLM Agent</div>'
-        '<div class="app-tagline">Search, read, calculate - with every step visible</div>'
-        "</div></div>",
-        unsafe_allow_html=True,
-    )
+def render_header(theme: str = "dark") -> None:
+    """Top bar: brand on the left, theme switch on the right. Rendered even if the database is down."""
+    with st.container(key="topbar"):
+        brand, switch = st.columns([0.75, 0.25], vertical_alignment="center")
+        brand.markdown(
+            '<div class="app-header"><div class="app-logo">✦</div><div>'
+            '<div class="app-title">LLM Agent</div>'
+            '<div class="app-tagline">Search, read, calculate - with every step visible</div>'
+            "</div></div>",
+            unsafe_allow_html=True,
+        )
+        with switch:
+            render_theme_toggle(theme)
 
 
 def sidebar_heading(text: str) -> None:
