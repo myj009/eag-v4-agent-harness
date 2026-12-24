@@ -112,13 +112,12 @@ def test_flipping_toggle_sets_param_and_preserves_conversation():
     assert not app.main.toggle(key="theme-toggle").value
 
 
-def test_topbar_css_uses_variables_only():
+def test_no_hex_colours_outside_root_palettes():
     import re
     from agent_app.ui import css_for
     for theme in ("dark", "light"):
-        rules = [line for line in css_for(theme).splitlines() if "st-key-topbar" in line]
-        assert rules
-        assert not any(re.search(r"#[0-9a-fA-F]{3,8}\b", line) for line in rules)
+        css = re.sub(r":root\s*\{[^}]*\}", "", css_for(theme))
+        assert not re.findall(r"#[0-9a-fA-F]{3,8}\b", css), theme
 
 
 def test_header_renders_toggle_without_database():

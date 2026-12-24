@@ -6,7 +6,7 @@ the Streamlit base theme is in `.streamlit/config.toml`.
 ## 1. Two themes, one set of rules
 - Dark is the default. Light is opt-in through `?theme=light` (the query param is the source of truth).
 - Every colour goes through a CSS variable defined in `:root` (dark) and overridden in `LIGHT_CSS`.
-  New rules use `var(--token)`, never a raw hex. Translucent shadows and glows are the only exception.
+  New rules use `var(--token)`, never a raw hex, glows and shadows included; add a token if none fits. `tests/test_ui.py` fails on any hex outside the `:root` blocks.
 - Any new component must look right in **both** themes. Check both before committing.
 - Text/background pairs keep a contrast ratio of at least 4.5:1 (WCAG AA). `tests/test_ui.py` checks the key pairs;
   add new pairs there.
@@ -21,6 +21,10 @@ the Streamlit base theme is in `.streamlit/config.toml`.
 | `--muted` | captions, labels, timestamps |
 | `--accent`, `--accent-2`, `--accent-soft` | violet brand colour, gradient partner, tinted fills |
 | `--ok`, `--err` | success and error/destructive |
+| `--on-accent` | text/icons on accent gradients (logo, primary button) |
+| `--glow-accent`, `--glow-accent-soft`, `--glow-ok`, `--glow-err`, `--ring`, `--pulse-on`, `--pulse-off` | glows, focus ring, live-dot pulse |
+| `--shadow-soft` | card shadow (light theme only) |
+| `--json-string`, `--err-bg`, `--err-line`, `--warn-bg`, `--warn-line` | light-theme JSON and alert colours |
 
 ## 3. Shape, spacing, type
 - Radii: 16px bubbles and inputs, 14px cards and expanders, 12px buttons and status rows, 9-10px small rows, pills 999px.
