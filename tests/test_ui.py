@@ -39,3 +39,74 @@ def test_example_card_queues_prompt_like_typed_input():
     turn_id, prompt = app.session_state["pending_message"]
     assert prompt == EXAMPLE_PROMPTS[0][1]
     assert turn_id
+
+
+def test_light_css_differs_from_dark_and_sets_light_background():
+    from agent_app.ui import css_for
+    dark, light = css_for("dark"), css_for("light")
+    assert light != dark and light.startswith(dark)
+    assert "--bg:#f6f6fb" in light and "--bg:#f6f6fb" not in dark
+    assert css_for() == dark
+
+
+def test_theme_param_parsing_defaults_to_dark():
+    from agent_app.ui import theme_from_param
+    assert theme_from_param("light") == "light"
+    for value in (None, "", "dark", "LIGHT", "blue", "light "):
+        assert theme_from_param(value) == "dark"
+
+
+def _hex_luminance(value: str) -> float:
+    channels = [int(value[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+    lin = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in channels]
+    return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
+
+
+def _contrast(a: str, b: str) -> float:
+    hi, lo = sorted((_hex_luminance(a), _hex_luminance(b)), reverse=True)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def test_palettes_meet_wcag_aa_for_body_text():
+    pairs = {
+        "dark": [("#e7e7ee", "#0b0b10"), ("#e7e7ee", "#15151d"), ("#8b8ba0", "#0b0b10"), ("#c9c9d6", "#15151d"),
+                 ("#e7e7ee", "#2a2563")],
+        "light": [("#1a1a24", "#f6f6fb"), ("#1a1a24", "#ffffff"), ("#5b5b72", "#f6f6fb"), ("#5b5b72", "#ffffff"),
+                  ("#33334a", "#ffffff"), ("#45455c", "#ffffff"), ("#1a1a24", "#e6e2ff"), ("#4a3fc2", "#ffffff"),
+                  ("#1a1a24", "#fdecec"), ("#1a1a24", "#fff6e0")],
+    }
+    for theme, items in pairs.items():
+        for fg, bg in items:
+            assert _contrast(fg, bg) >= 4.5, (theme, fg, bg, _contrast(fg, bg))
+
+
+def _theme_app():
+    from agent_app.ui import current_theme, inject_css, render_theme_toggle
+    theme = current_theme()
+    inject_css(theme)
+    render_theme_toggle(theme)
+
+
+def test_toggle_reflects_theme_param():
+    app = AppTest.from_function(_theme_app)
+    assert not app.run().sidebar.toggle(key="theme-toggle").value
+    app = AppTest.from_function(_theme_app)
+    app.query_params["theme"] = "light"
+    assert app.run().sidebar.toggle(key="theme-toggle").value
+    app = AppTest.from_function(_theme_app)
+    app.query_params["theme"] = "bogus"
+    assert not app.run().sidebar.toggle(key="theme-toggle").value
+
+
+def test_flipping_toggle_sets_param_and_preserves_conversation():
+    app = AppTest.from_function(_theme_app)
+    app.query_params["conversation"] = "11111111-1111-1111-1111-111111111111"
+    app.run()
+    app.sidebar.toggle(key="theme-toggle").set_value(True).run()
+    assert app.query_params["theme"] == ["light"] or app.query_params["theme"] == "light"
+    assert app.query_params["conversation"] in ("11111111-1111-1111-1111-111111111111", ["11111111-1111-1111-1111-111111111111"])
+    assert app.sidebar.toggle(key="theme-toggle").value
+    app.sidebar.toggle(key="theme-toggle").set_value(False).run()
+    assert "theme" not in app.query_params
+    assert "conversation" in app.query_params
+    assert not app.sidebar.toggle(key="theme-toggle").value
