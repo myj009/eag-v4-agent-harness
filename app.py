@@ -59,15 +59,42 @@ def chat_title(text: str, limit: int = 40) -> str:
 
 
 def render_chat_list(service: ChatService, current: UUID) -> None:
+    confirming = st.session_state.get("confirm_delete")
     for chat in service.store.conversations():
         label = chat_title(redact(chat.title, service.secrets))
         selected = chat.id == current
-        if st.sidebar.button(
+        if confirming == chat.id:
+            st.sidebar.caption(f"Delete this chat? “{label}”")
+            confirm, cancel = st.sidebar.columns(2)
+            if confirm.button("Delete", key=f"confirm-delete-{chat.id}", type="primary", use_container_width=True):
+                delete_chat(service, chat.id, current)
+            if cancel.button("Cancel", key=f"cancel-delete-{chat.id}", use_container_width=True):
+                st.session_state.pop("confirm_delete", None)
+                st.rerun()
+            continue
+        title, delete = st.sidebar.columns([0.82, 0.18], vertical_alignment="center")
+        if title.button(
             label, key=f"chat-{chat.id}", help=label, disabled=selected, use_container_width=True,
             type="primary" if selected else "secondary",
         ):
             st.query_params["conversation"] = str(chat.id)
             st.rerun()
+        if delete.button("✕", key=f"delete-{chat.id}", help="Delete chat", use_container_width=True):
+            st.session_state["confirm_delete"] = chat.id
+            st.rerun()
+
+
+def delete_chat(service: ChatService, chat_id: UUID, current: UUID) -> None:
+    try:
+        service.store.delete_conversation(chat_id)
+    except ValueError:
+        st.session_state.pop("confirm_delete", None)
+        st.sidebar.warning("This chat has a turn that is still running, so it can't be deleted yet.")
+        return
+    st.session_state.pop("confirm_delete", None)
+    if chat_id == current:
+        st.query_params["conversation"] = str(uuid4())
+    st.rerun()
 
 
 def queue_message() -> None:
