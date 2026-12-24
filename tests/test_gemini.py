@@ -47,5 +47,5 @@ def test_system_instruction_keeps_key_guardrails():
         mp.setattr("agent_app.gemini.genai.Client", Mock(return_value=client))
         GeminiModel("unused-test-key", "test-model").generate([], [])
     text = client.models.generate_content.call_args.kwargs["config"].system_instruction
-    for keyword in ("untrusted", "stock_quote", "market_cap_usd", "quote_symbol_not_covered", "page_blocked", "unavailable", "Never invent", "exact returned URLs"):
+    for keyword in ("untrusted", "stock_quote", "market_cap_usd", "quote_symbol_not_covered", "page_blocked", "unavailable", "Never invent", "exact returned URLs", "Batch independent tool calls", "same response"):
         assert keyword in text

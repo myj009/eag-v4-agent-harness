@@ -47,7 +47,11 @@ class GeminiModel:
                 "needed fact could not be sourced, say it is unavailable and stop instead of computing with guesses. "
                 "If some quotes are unavailable, identify them and label any subtotal as partial. Call calculate only for real "
                 "arithmetic, not for a single number or trivial lookup, and avoid repeating failed lookups when you can answer "
-                "with available evidence."
+                "with available evidence. "
+                "Batch independent tool calls: when several calls do not depend on each other's results (reading several files, "
+                "searching several topics, reading several pages, or stock_quote alongside searches or file reads), issue all of "
+                "them in the same response instead of one per step. Wait for a result only when a later call needs it, such as "
+                "reading a page a search returned or calculating from quote values."
             ),
             tools=[types.Tool(function_declarations=declarations)] if declarations else None,
             automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
