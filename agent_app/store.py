@@ -120,6 +120,32 @@ class PostgresStore:
             )
             return cursor.fetchall()
 
+    def delete_conversation(self, conversation_id: UUID) -> bool:
+        """Permanently delete a conversation with its activity, messages and turns in one transaction.
+
+        Returns False if the conversation does not exist. Raises ValueError, deleting nothing,
+        if one of its turns is still running.
+        """
+        with self.connect() as connection:
+            # Row lock also blocks a concurrent start_turn (its FK insert needs a key-share lock).
+            found = connection.execute(
+                "SELECT 1 FROM conversations WHERE id = %s FOR UPDATE", (conversation_id,),
+            ).fetchone()
+            if found is None:
+                return False
+            running = connection.execute(
+                "SELECT 1 FROM turns WHERE conversation_id = %s AND status = 'running' LIMIT 1",
+                (conversation_id,),
+            ).fetchone()
+            if running:
+                raise ValueError("This chat has a turn that is still running.")
+            turn_ids = "SELECT id FROM turns WHERE conversation_id = %s"
+            connection.execute(f"DELETE FROM activity WHERE turn_id IN ({turn_ids})", (conversation_id,))
+            connection.execute(f"DELETE FROM messages WHERE turn_id IN ({turn_ids})", (conversation_id,))
+            connection.execute("DELETE FROM turns WHERE conversation_id = %s", (conversation_id,))
+            connection.execute("DELETE FROM conversations WHERE id = %s", (conversation_id,))
+        return True
+
     def turns(self, conversation_id: UUID) -> list[Turn]:
         with self.connect() as connection, connection.cursor(row_factory=class_row(Turn)) as cursor:
             cursor.execute(

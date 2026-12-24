@@ -102,6 +102,14 @@ section.main, [data-testid="stMain"] { overflow-x:hidden; }
 .live-dot { width:9px; height:9px; border-radius:50%; background:var(--accent); animation:pulse 1.2s ease-in-out infinite; flex:none; }
 @keyframes pulse { 0%,100% { box-shadow:0 0 0 0 #8b7cf688; opacity:1 } 50% { box-shadow:0 0 0 7px #8b7cf600; opacity:.55 } }
 [data-testid="stAlert"] { border-radius:12px; border:1px solid var(--line); }
+
+/* chat deletion */
+[data-testid="stSidebar"] [class*="st-key-delete-"] button { min-height:1.8rem; width:100%; padding:0; border:0;
+  background:transparent; color:var(--muted); border-radius:8px; opacity:.55; }
+[data-testid="stSidebar"] [class*="st-key-delete-"] button:hover { opacity:1; color:var(--err); background:var(--surface-2); }
+[data-testid="stSidebar"] [class*="st-key-delete-"] button p { font-size:.8rem; }
+[data-testid="stSidebar"] [data-testid="stHorizontalBlock"] { gap:.2rem; margin-bottom:-.5rem; }
+[data-testid="stSidebar"] [data-testid="stCaptionContainer"] { overflow-wrap:anywhere; color:var(--muted); }
 </style>
 """
 
