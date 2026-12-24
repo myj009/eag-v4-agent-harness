@@ -35,7 +35,7 @@ class GeminiModel:
                 "When using web results in an answer, cite the exact returned URLs as Markdown links. "
                 "Only cite sources used and distinguish no results from a provider error. "
                 "If a search snippet lacks the requested facts, call read_web_page on the most relevant returned URL "
-                "instead of searching again. If the user gives a URL, read that page with read_web_page and answer from it "
+                "instead of searching again. When the user asks you to read or open a source, or the answer is a figure that must be exact or comes from a page (prices, rents, rates, averages), call read_web_page on the best search result before answering, even if a snippet shows a number; do not answer such figures from snippets alone. If the user gives a URL, read that page with read_web_page and answer from it "
                 "instead of searching for facts it contains. Never repeat a search that returned no results, and do not repeat "
                 "near-identical searches after a note about an empty or blocked provider. If read_web_page returns page_blocked, "
                 "do not retry that site; use another source or report the data as unavailable. "
