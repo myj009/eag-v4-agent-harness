@@ -15,3 +15,10 @@ def test_settings_repr_does_not_include_credentials(monkeypatch):
     monkeypatch.setenv("DATABASE_URL", "postgresql://user:mock-db-secret@localhost/agent")
     assert "mock-secret" not in repr(load_settings())
     assert "mock-db-secret" not in repr(load_settings())
+
+
+def test_context_cap_defaults_to_about_100k_tokens(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    monkeypatch.delenv("AGENT_CONTEXT_BYTES", raising=False)
+    monkeypatch.setattr("agent_app.config.load_dotenv", lambda: None)
+    assert load_settings().context_bytes == 400_000

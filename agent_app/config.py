@@ -24,7 +24,7 @@ class Settings:
     max_parallel_tools: int = 3
     model_timeout: int = 30
     tool_timeout: int = 20
-    context_bytes: int = 96_000
+    context_bytes: int = 400_000
 
 
 def positive_setting(name: str, default: int) -> int:
@@ -57,7 +57,7 @@ def load_settings() -> Settings:
         max_parallel_tools=max_parallel_tools,
         model_timeout=positive_setting("AGENT_MODEL_TIMEOUT", 30),
         tool_timeout=positive_setting("AGENT_TOOL_TIMEOUT", 20),
-        context_bytes=positive_setting("AGENT_CONTEXT_BYTES", 96_000),
+        context_bytes=positive_setting("AGENT_CONTEXT_BYTES", 400_000),
         web_search_backend=os.environ.get("WEB_SEARCH_BACKEND", "").strip() or "auto",
         quote_api_key=os.environ.get("FINNHUB_API_KEY", "").strip(),
         tavily_api_key=os.environ.get("TAVILY_API_KEY", "").strip(),

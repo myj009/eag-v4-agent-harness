@@ -100,7 +100,7 @@ class Agent:
         *,
         model_timeout: float = 30,
         tool_timeout: float = 20,
-        context_bytes: int = 96_000,
+        context_bytes: int = 400_000,
         max_parallel_tools: int = 3,
         retry_delay: float = 1.5,
     ):
